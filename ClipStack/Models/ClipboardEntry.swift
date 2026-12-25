@@ -19,6 +19,7 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     var alias: String?
     var snippetGroup: String?
     var ocrText: String?
+    var detectedBarcodes: [String]
     var rtfFileName: String?
     var htmlFileName: String?
 
@@ -40,6 +41,7 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         alias: String? = nil,
         snippetGroup: String? = nil,
         ocrText: String? = nil,
+        detectedBarcodes: [String] = [],
         rtfFileName: String? = nil,
         htmlFileName: String? = nil
     ) {
@@ -60,6 +62,7 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         self.alias = alias
         self.snippetGroup = snippetGroup
         self.ocrText = ocrText
+        self.detectedBarcodes = detectedBarcodes
         self.rtfFileName = rtfFileName
         self.htmlFileName = htmlFileName
     }
@@ -134,12 +137,26 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         resolveImage(from: .shared)
     }
 
+    var thumbnail: NSImage? {
+        resolveThumbnail(from: .shared)
+    }
+
     func resolveImage(from storage: ClipboardStorage) -> NSImage? {
         if let imageFileName, let loaded = storage.loadImage(fileName: imageFileName) {
             return loaded
         }
         if let imageData {
             return NSImage(data: imageData)
+        }
+        return nil
+    }
+
+    func resolveThumbnail(from storage: ClipboardStorage, maxPixelSize: Int = 96) -> NSImage? {
+        if let imageFileName, let thumb = storage.loadThumbnail(fileName: imageFileName, maxPixelSize: maxPixelSize) {
+            return thumb
+        }
+        if let imageData {
+            return ClipboardStorage.downsampleThumbnail(from: imageData, maxPixelSize: maxPixelSize)
         }
         return nil
     }
@@ -198,6 +215,7 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
             alias,
             snippetGroup,
             ocrText,
+            detectedBarcodes.joined(separator: " "),
             kind.title,
             kind.rawValue,
             preview,
@@ -308,6 +326,7 @@ extension ClipboardEntry {
         alias = try container.decodeIfPresent(String.self, forKey: .alias)
         snippetGroup = try container.decodeIfPresent(String.self, forKey: .snippetGroup)
         ocrText = try container.decodeIfPresent(String.self, forKey: .ocrText)
+        detectedBarcodes = try container.decodeIfPresent([String].self, forKey: .detectedBarcodes) ?? []
         rtfFileName = try container.decodeIfPresent(String.self, forKey: .rtfFileName)
         htmlFileName = try container.decodeIfPresent(String.self, forKey: .htmlFileName)
     }

@@ -76,6 +76,21 @@ final class ClipboardStore: ObservableObject {
             defaults.set(enableImageOCR, forKey: Self.enableImageOCRKey)
         }
     }
+    @Published var enableSnippetSync: Bool {
+        didSet {
+            defaults.set(enableSnippetSync, forKey: Self.enableSnippetSyncKey)
+            if enableSnippetSync {
+                syncSnippetsNow()
+            }
+        }
+    }
+    @Published var snippetSyncDirectoryPath: String {
+        didSet {
+            defaults.set(snippetSyncDirectoryPath, forKey: Self.snippetSyncDirKey)
+        }
+    }
+    @Published private(set) var lastSnippetSyncAt: Date?
+    @Published private(set) var snippetSyncStatus: String?
 
     var onHotKeyChange: ((HotKeyShortcut) -> Bool)?
     var onStackHotKeyChange: ((HotKeyShortcut) -> Bool)?
@@ -93,6 +108,8 @@ final class ClipboardStore: ObservableObject {
     private static let ignoreSensitiveKey = "clipstack.ignoreSensitive.v1"
     private static let excludedAppsKey = "clipstack.excludedApps.v1"
     private static let enableImageOCRKey = "clipstack.enableImageOCR.v1"
+    private static let enableSnippetSyncKey = "clipstack.enableSnippetSync.v1"
+    private static let snippetSyncDirKey = "clipstack.snippetSyncDir.v1"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -156,7 +173,33 @@ final class ClipboardStore: ObservableObject {
             self.enableImageOCR = true
         }
 
+        self.enableSnippetSync = defaults.bool(forKey: Self.enableSnippetSyncKey)
+        self.snippetSyncDirectoryPath = defaults.string(forKey: Self.snippetSyncDirKey)
+            ?? SnippetSyncManager.defaultICloudDirectory.path
+
         self.entries = storage.loadEntries(migrateLegacyDefaults: migrateLegacy)
+        if enableSnippetSync {
+            syncSnippetsNow()
+        }
+    }
+
+    var snippetSyncDirectoryURL: URL {
+        URL(fileURLWithPath: snippetSyncDirectoryPath, isDirectory: true)
+    }
+
+    func syncSnippetsNow() {
+        do {
+            let result = try SnippetSyncManager.syncFavorites(
+                localEntries: entries,
+                directory: snippetSyncDirectoryURL
+            )
+            entries = result.merged
+            save()
+            lastSnippetSyncAt = Date()
+            snippetSyncStatus = "已同步 \(result.syncedCount) 条收藏/短语"
+        } catch {
+            snippetSyncStatus = "同步失败：\(error.localizedDescription)"
+        }
     }
 
     func results(
@@ -346,6 +389,7 @@ final class ClipboardStore: ObservableObject {
         var preservedAlias = incoming.alias
         var preservedGroup = incoming.snippetGroup
         var preservedOCR = incoming.ocrText
+        var preservedBarcodes = incoming.detectedBarcodes
         var oldImageFiles: [String] = []
         var oldRichFiles: [String] = []
         entries.removeAll { existing in
@@ -354,6 +398,7 @@ final class ClipboardStore: ObservableObject {
             if preservedAlias == nil { preservedAlias = existing.alias }
             if preservedGroup == nil { preservedGroup = existing.snippetGroup }
             if preservedOCR == nil { preservedOCR = existing.ocrText }
+            if preservedBarcodes.isEmpty { preservedBarcodes = existing.detectedBarcodes }
             if let oldFile = existing.imageFileName, oldFile != incoming.imageFileName {
                 oldImageFiles.append(oldFile)
             }
@@ -369,6 +414,7 @@ final class ClipboardStore: ObservableObject {
         incoming.alias = preservedAlias
         incoming.snippetGroup = preservedGroup
         incoming.ocrText = preservedOCR
+        incoming.detectedBarcodes = preservedBarcodes
         entries.insert(incoming, at: 0)
 
         for file in oldImageFiles { storage.deleteImage(fileName: file) }
@@ -397,15 +443,22 @@ final class ClipboardStore: ObservableObject {
         ocrInProgressIDs.insert(targetID)
 
         Task { [weak self] in
-            let recognized = await Task.detached(priority: .utility) {
-                ImageOCR.recognizeText(from: imageData)
+            let analysis = await Task.detached(priority: .utility) {
+                ImageOCR.analyze(imageData: imageData)
             }.value
             guard let self else { return }
             self.ocrInProgressIDs.remove(targetID)
-            guard let recognized,
-                  let index = self.entries.firstIndex(where: { $0.id == targetID }) else { return }
-            self.entries[index].ocrText = recognized
-            self.save()
+            guard let index = self.entries.firstIndex(where: { $0.id == targetID }) else { return }
+            var changed = false
+            if let text = analysis.ocrText {
+                self.entries[index].ocrText = text
+                changed = true
+            }
+            if !analysis.barcodes.isEmpty {
+                self.entries[index].detectedBarcodes = analysis.barcodes
+                changed = true
+            }
+            if changed { self.save() }
         }
     }
 
@@ -528,12 +581,14 @@ final class ClipboardStore: ObservableObject {
             entries[index].isFavorite = true
         }
         save()
+        if enableSnippetSync { syncSnippetsNow() }
     }
 
     func toggleFavorite(_ entry: ClipboardEntry) {
         guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
         entries[index].isFavorite.toggle()
         save()
+        if enableSnippetSync { syncSnippetsNow() }
     }
 
     func delete(_ entry: ClipboardEntry) {

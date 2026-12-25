@@ -166,6 +166,31 @@ struct ClipStackSettings: View {
                 Button("清理非收藏记录…", role: .destructive) { confirmClear = true }
                     .disabled(favorites == store.entries.count)
             }
+
+            Section("短语与收藏同步（iCloud Drive / 文件夹）") {
+                Toggle(isOn: $store.enableSnippetSync) {
+                    Label("自动同步收藏与常用短语", systemImage: "icloud.and.arrow.up")
+                    Text("通过透明 JSON 文件在多台 Mac 间同步纯文本/链接/色值收藏，不经过第三方服务器。")
+                }
+                LabeledContent("同步目录") {
+                    HStack(spacing: 8) {
+                        Text(store.snippetSyncDirectoryURL.lastPathComponent)
+                            .foregroundStyle(.secondary)
+                            .help(store.snippetSyncDirectoryPath)
+                        Button("选择文件夹…") { chooseSyncDirectory() }
+                    }
+                }
+                HStack {
+                    if let status = store.snippetSyncStatus {
+                        Text(status).font(.caption).foregroundStyle(.secondary)
+                    } else if let last = store.lastSnippetSyncAt {
+                        Text("上次同步：\(last.formatted(date: .omitted, time: .shortened))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("立即同步") { store.syncSnippetsNow() }
+                }
+            }
         }
         .formStyle(.grouped)
         .onAppear { refreshStatus() }
@@ -202,6 +227,21 @@ struct ClipStackSettings: View {
         } catch {
             launchAtLogin = SMAppService.mainApp.status == .enabled
             launchError = "设置失败：请确保应用位于「应用程序」文件夹中。"
+        }
+    }
+
+    private func chooseSyncDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = store.snippetSyncDirectoryURL
+        panel.prompt = "选择同步目录"
+        if panel.runModal() == .OK, let url = panel.url {
+            store.snippetSyncDirectoryPath = url.path
+            if store.enableSnippetSync {
+                store.syncSnippetsNow()
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import Foundation
+import ImageIO
 
 /// Manages on-disk persistence for ClipStack in Application Support,
 /// storing metadata in JSON and images as separate PNG files with an in-memory cache.
@@ -13,6 +14,7 @@ final class ClipboardStorage {
     let historyFileURL: URL
     private let legacyDefaultsKey = "clipstack.history.v1"
     private let imageCache = NSCache<NSString, NSImage>()
+    private let thumbnailCache = NSCache<NSString, NSImage>()
     private let fileManager = FileManager.default
 
     init(directory: URL? = nil) {
@@ -26,7 +28,8 @@ final class ClipboardStorage {
         self.imagesDirectory = baseDirectory.appendingPathComponent("images", isDirectory: true)
         self.richDataDirectory = baseDirectory.appendingPathComponent("rich", isDirectory: true)
         self.historyFileURL = baseDirectory.appendingPathComponent("history.json")
-        imageCache.countLimit = 80
+        imageCache.countLimit = 60
+        thumbnailCache.countLimit = 240
         ensureDirectories()
     }
 
@@ -97,9 +100,44 @@ final class ClipboardStorage {
         try? Data(contentsOf: imageURL(for: fileName))
     }
 
+    func loadThumbnail(fileName: String, maxPixelSize: Int = 96) -> NSImage? {
+        let cacheKey = "\(fileName)#\(maxPixelSize)" as NSString
+        if let cached = thumbnailCache.object(forKey: cacheKey) {
+            return cached
+        }
+        let url = imageURL(for: fileName)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let thumb = Self.downsample(source: source, maxPixelSize: maxPixelSize) else {
+            return loadImage(fileName: fileName)
+        }
+        thumbnailCache.setObject(thumb, forKey: cacheKey)
+        return thumb
+    }
+
+    static func downsampleThumbnail(from data: Data, maxPixelSize: Int = 96) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return NSImage(data: data)
+        }
+        return downsample(source: source, maxPixelSize: maxPixelSize) ?? NSImage(data: data)
+    }
+
+    private static func downsample(source: CGImageSource, maxPixelSize: Int) -> NSImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+    }
+
     func deleteImage(fileName: String?) {
         guard let fileName else { return }
         imageCache.removeObject(forKey: fileName as NSString)
+        thumbnailCache.removeObject(forKey: "\(fileName)#96" as NSString)
         try? fileManager.removeItem(at: imageURL(for: fileName))
     }
 

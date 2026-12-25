@@ -288,4 +288,60 @@ final class ClipStackTests: XCTestCase {
         store.delete(ids: Set([e1.id, e3.id]))
         XCTAssertEqual(store.entries.map(\.id), [e2.id])
     }
+
+    // MARK: - v0.4.0: Timestamp, JWT, QR Code, Thumbnail Downsampling & Snippet Sync
+
+    func testUnixTimestampAndJWTInspection() {
+        let sec = SmartContentInspector.inspectTimestamp("1700000000", timeZone: TimeZone(secondsFromGMT: 0)!)
+        XCTAssertNotNil(sec)
+        XCTAssertFalse(sec!.isMilliseconds)
+        XCTAssertEqual(sec!.iso8601UTC, "2023-11-14T22:13:20Z")
+
+        let ms = SmartContentInspector.inspectTimestamp("1700000000000", timeZone: TimeZone(secondsFromGMT: 0)!)
+        XCTAssertTrue(ms?.isMilliseconds == true)
+        XCTAssertNil(SmartContentInspector.inspectTimestamp("12345"))
+
+        // Sample JWT: {"alg":"HS256","typ":"JWT"}.{"sub":"clipstack","exp":1900000000}.sig
+        let header = Data("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let payload = Data("{\"sub\":\"clipstack\",\"exp\":1900000000}".utf8).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        let jwt = "\(header).\(payload).signature"
+
+        let inspected = SmartContentInspector.inspectJWT(jwt, now: Date(timeIntervalSince1970: 1700000000))
+        XCTAssertNotNil(inspected)
+        XCTAssertFalse(inspected!.isExpired)
+        XCTAssertTrue(inspected!.payloadJSON.contains("clipstack"))
+    }
+
+    func testQRCodeGenerationAndVisionBarcodeDetectionRoundTrip() {
+        let qrImage = SmartContentInspector.generateQRCode(from: "https://github.com/wangLinWuYing/ClipStack", size: 240)
+        XCTAssertNotNil(qrImage)
+        let tiff = qrImage!.tiffRepresentation!
+        let png = NSBitmapImageRep(data: tiff)!.representation(using: .png, properties: [:])!
+
+        // Downsampled thumbnail works cleanly
+        let thumb = ClipboardStorage.downsampleThumbnail(from: png, maxPixelSize: 64)
+        XCTAssertNotNil(thumb)
+        XCTAssertLessThanOrEqual(max(thumb!.size.width, thumb!.size.height), 64)
+
+        // Vision detects the generated QR code payload offline
+        let detected = ImageOCR.detectBarcodes(from: png)
+        XCTAssertEqual(detected, ["https://github.com/wangLinWuYing/ClipStack"])
+    }
+
+    func testSnippetFolderSyncMerge() throws {
+        let syncDir = tempDir.appendingPathComponent("sync", isDirectory: true)
+        let localFav = ClipboardEntry(kind: .text, text: "local@clipstack.app", isFavorite: true, alias: "local")
+        let remoteFav = ClipboardEntry(kind: .text, text: "remote@clipstack.app", isFavorite: true, alias: "remote")
+
+        // Seed remote file
+        _ = try SnippetSyncManager.syncFavorites(localEntries: [remoteFav], directory: syncDir)
+
+        // Sync local with remote
+        let merged = try SnippetSyncManager.syncFavorites(localEntries: [localFav], directory: syncDir)
+        XCTAssertEqual(merged.syncedCount, 2)
+        XCTAssertTrue(merged.merged.contains(where: { $0.text == "local@clipstack.app" && $0.alias == "local" }))
+        XCTAssertTrue(merged.merged.contains(where: { $0.text == "remote@clipstack.app" && $0.alias == "remote" }))
+    }
 }

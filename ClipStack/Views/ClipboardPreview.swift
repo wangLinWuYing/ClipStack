@@ -7,7 +7,7 @@ struct EntryIcon: View {
 
     var body: some View {
         Group {
-            if entry.kind == .image, let image = entry.image {
+            if entry.kind == .image, let image = entry.thumbnail {
                 Image(nsImage: image).resizable().scaledToFill()
             } else if entry.kind == .color, let color = NSColor(hexString: entry.colorHex ?? "") {
                 Color(nsColor: color)
@@ -71,6 +71,7 @@ struct ClipboardPreview: View {
     @State private var draftGroup = ""
     @State private var editingText = false
     @State private var draftText = ""
+    @State private var showingQRCode = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -117,6 +118,38 @@ struct ClipboardPreview: View {
                 }
 
                 if entry.kind == .text || entry.kind == .link, let text = entry.text, !text.isEmpty {
+                    Button {
+                        showingQRCode.toggle()
+                    } label: {
+                        Image(systemName: "qrcode")
+                            .foregroundStyle(showingQRCode ? Color.accentColor : Color.secondary)
+                            .frame(width: 30, height: 30)
+                    }
+                    .help("生成二维码供手机扫码")
+                    .popover(isPresented: $showingQRCode, arrowEdge: .bottom) {
+                        VStack(spacing: 12) {
+                            Text("扫描二维码").font(.headline)
+                            if let qr = SmartContentInspector.generateQRCode(from: text, size: 200) {
+                                Image(nsImage: qr)
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 200, height: 200)
+                                    .padding(10)
+                                    .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                            } else {
+                                ContentUnavailableView("内容过长，无法生成二维码", systemImage: "qrcode")
+                                    .frame(width: 200, height: 140)
+                            }
+                            Text(String(text.prefix(80)))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .frame(maxWidth: 210)
+                        }
+                        .padding(16)
+                    }
+
                     Menu {
                         ForEach(TextTransformer.availableActions(for: text)) { action in
                             Button {
@@ -149,7 +182,43 @@ struct ClipboardPreview: View {
 
                 if entry.kind == .image {
                     Button(action: runOCR) {
-                        if isRunningOCR {
+                        if !entry.detectedBarcodes.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("识别到二维码 / 条码", systemImage: "qrcode.viewfinder")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(entry.detectedBarcodes, id: \.self) { payload in
+                        HStack(spacing: 8) {
+                            Text(verbatim: payload)
+                                .font(.system(size: 12.5, design: .monospaced))
+                                .textSelection(.enabled)
+                                .lineLimit(2)
+                            Spacer()
+                            if let url = TextTransformer.detectURL(in: payload) {
+                                Button {
+                                    NSWorkspace.shared.open(url)
+                                } label: {
+                                    Image(systemName: "arrow.up.right.square")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("在浏览器打开")
+                            }
+                            Button {
+                                copyText(payload)
+                                flashCopied("二维码内容")
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("复制二维码内容")
+                        }
+                    }
+                }
+                .padding(12)
+                .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            if isRunningOCR {
                             ProgressView().controlSize(.small)
                                 .frame(width: 30, height: 30)
                         } else {
@@ -281,7 +350,11 @@ struct ClipboardPreview: View {
             switch entry.kind {
             case .text:
                 let text = entry.text ?? ""
-                if TextTransformer.looksLikeCode(text) {
+                if let ts = SmartContentInspector.inspectTimestamp(text) {
+                    timestampContent(text: text, info: ts)
+                } else if let jwt = SmartContentInspector.inspectJWT(text) {
+                    jwtContent(text: text, info: jwt)
+                } else if TextTransformer.looksLikeCode(text) {
                     codeContent(text)
                 } else {
                     ScrollView {
@@ -371,6 +444,42 @@ struct ClipboardPreview: View {
                 ContentUnavailableView("无法预览图片", systemImage: "photo")
             }
 
+            if !entry.detectedBarcodes.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("识别到二维码 / 条码", systemImage: "qrcode.viewfinder")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(entry.detectedBarcodes, id: \.self) { payload in
+                        HStack(spacing: 8) {
+                            Text(verbatim: payload)
+                                .font(.system(size: 12.5, design: .monospaced))
+                                .textSelection(.enabled)
+                                .lineLimit(2)
+                            Spacer()
+                            if let url = TextTransformer.detectURL(in: payload) {
+                                Button {
+                                    NSWorkspace.shared.open(url)
+                                } label: {
+                                    Image(systemName: "arrow.up.right.square")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("在浏览器打开")
+                            }
+                            Button {
+                                copyText(payload)
+                                flashCopied("二维码内容")
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                            }
+                            .buttonStyle(.borderless)
+                            .help("复制二维码内容")
+                        }
+                    }
+                }
+                .padding(12)
+                .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
             if isRunningOCR {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -404,6 +513,88 @@ struct ClipboardPreview: View {
                 .padding(12)
                 .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
+        }
+    }
+
+    private func timestampContent(text: String, info: TimestampInspection) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(verbatim: text)
+                    .font(.system(size: 24, weight: .semibold, design: .monospaced))
+                    .textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(info.isMilliseconds ? "Unix 时间戳（毫秒）" : "Unix 时间戳（秒）", systemImage: "clock.badge.checkmark")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    inspectCopyRow(label: "本地时间", value: info.localFormatted)
+                    inspectCopyRow(label: "UTC ISO", value: info.iso8601UTC)
+                }
+                .padding(14)
+                .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+    }
+
+    private func jwtContent(text: String, info: JWTInspection) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Label("JWT Token 解析", systemImage: "key.horizontal.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    if let exp = info.expiresAt {
+                        Text(info.isExpired ? "已过期" : "有效至 \(exp.formatted(date: .abbreviated, time: .shortened))")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background((info.isExpired ? Color.red : Color.green).opacity(0.14), in: Capsule())
+                            .foregroundStyle(info.isExpired ? .red : .green)
+                    }
+                }
+                jwtSection(title: "Header", json: info.headerJSON)
+                jwtSection(title: "Payload", json: info.payloadJSON)
+                Text(verbatim: text)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(3)
+            }
+        }
+    }
+
+    private func jwtSection(title: String, json: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    copyText(json)
+                    flashCopied("JWT \(title)")
+                } label: {
+                    Label("复制", systemImage: "doc.on.doc").font(.caption)
+                }
+                .buttonStyle(.borderless)
+            }
+            Text(verbatim: json)
+                .font(.system(size: 12, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(12)
+        .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func inspectCopyRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label).font(.caption).foregroundStyle(.secondary).frame(width: 60, alignment: .leading)
+            Text(verbatim: value).font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
+            Spacer()
+            Button {
+                copyText(value)
+                flashCopied(label)
+            } label: {
+                Image(systemName: "doc.on.doc")
+            }
+            .buttonStyle(.borderless)
         }
     }
 
