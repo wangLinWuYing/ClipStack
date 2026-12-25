@@ -11,6 +11,9 @@ struct ClipStackSettings: View {
     @State private var launchAtLogin = false
     @State private var launchError: String?
     @State private var newExcludedApp = ""
+    @State private var newSecretPattern = ""
+    @State private var secretPatternError: String?
+    @State private var newTrackingParam = ""
     @State private var diskUsage: Int64 = 0
     @State private var backupMessage: String?
     @State private var checkingUpdate = false
@@ -142,6 +145,27 @@ struct ClipStackSettings: View {
                     Text(L10n.text("自动拦截 API Key（sk-/ghp_/AKIA）与私钥 PEM，防止误存历史。", en: "Automatically blocks API keys (sk-, ghp_, AKIA) and PEM private keys."))
                 }
 
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L10n.text("自定义敏感词正则规则", en: "Custom Secret Regex Patterns"))
+                        .font(.subheadline)
+                    HStack(spacing: 8) {
+                        TextField(L10n.text("输入正则表达式（如 CORP_SECRET_[A-Z0-9]{12}）", en: "Regex pattern (e.g. CORP_SECRET_[A-Z0-9]{12})"), text: $newSecretPattern)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { addCustomSecretRegex() }
+                        Button(L10n.text("添加", en: "Add")) { addCustomSecretRegex() }
+                            .disabled(newSecretPattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if let secretPatternError {
+                        Text(secretPatternError).font(.caption).foregroundStyle(.orange)
+                    }
+                    if !store.customSecretPatterns.isEmpty {
+                        FlowTags(items: store.customSecretPatterns) { pattern in
+                            store.removeCustomSecretPattern(pattern)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("忽略以下应用")
@@ -185,6 +209,22 @@ struct ClipStackSettings: View {
                     Label(L10n.text("URL 跟踪参数自动净化", en: "Strip URL Tracking Parameters"), systemImage: "link.badge.plus")
                     Text(L10n.text("自动移除 utm_*、spm、fbclid、gclid、igsh 等跟踪参数。", en: "Automatically removes utm_*, fbclid, gclid, spm and similar trackers."))
                 }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        TextField(L10n.text("附加要移除的 URL 参数名（如 share_id）", en: "Extra URL query param to strip (e.g. share_id)"), text: $newTrackingParam)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { addCustomTrackingParam() }
+                        Button(L10n.text("添加", en: "Add")) { addCustomTrackingParam() }
+                            .disabled(newTrackingParam.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if !store.customTrackingParams.isEmpty {
+                        FlowTags(items: store.customTrackingParams) { key in
+                            store.removeCustomTrackingParam(key)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
 
                 Toggle(isOn: $store.trimTrailingWhitespace) {
                     Label(L10n.text("自动清理多行文本行尾空白", en: "Trim Trailing Line Whitespace"), systemImage: "text.alignleft")
@@ -286,6 +326,40 @@ struct ClipStackSettings: View {
                     Spacer()
                     Button("立即同步") { store.syncSnippetsNow() }
                 }
+            }
+
+            Section(L10n.text("本地 AI 快捷处理（可选 · 默认关闭）", en: "Optional AI Transforms (Off by Default)")) {
+                Toggle(isOn: $store.aiConfig.enabled) {
+                    Label(L10n.text("启用 AI 快捷转换（翻译 / 摘要 / 解释代码 / 润色）", en: "Enable AI Transforms"), systemImage: "sparkles")
+                    Text(L10n.text("纯原生 HTTP 请求，默认指向本机 Ollama，不上传任何历史记录。", en: "Direct URLSession HTTP call to local Ollama or any OpenAI-compatible API."))
+                }
+                if store.aiConfig.enabled {
+                    HStack(spacing: 8) {
+                        Text(L10n.text("快速预设：", en: "Preset:")).font(.caption).foregroundStyle(.secondary)
+                        Button("Ollama (Local)") {
+                            store.aiConfig.endpoint = "http://localhost:11434/v1/chat/completions"
+                            store.aiConfig.model = "qwen2.5:7b"
+                            store.aiConfig.apiKey = ""
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        Button("OpenAI API") {
+                            store.aiConfig.endpoint = "https://api.openai.com/v1/chat/completions"
+                            store.aiConfig.model = "gpt-4o-mini"
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
+                    TextField(L10n.text("API 地址", en: "Endpoint URL"), text: $store.aiConfig.endpoint)
+                    TextField(L10n.text("模型名称", en: "Model"), text: $store.aiConfig.model)
+                    SecureField(L10n.text("API Key（本地 Ollama 可留空）", en: "API Key (optional for local Ollama)"), text: $store.aiConfig.apiKey)
+                }
+            }
+
+            Section(L10n.text("URL Scheme 外部联动", en: "URL Scheme Automation")) {
+                LabeledContent("打开 / 搜索", value: "clipstack://search?q=关键词")
+                LabeledContent("粘贴栈下一条", value: "clipstack://paste-next")
+                LabeledContent("隐身暂停 / 恢复", value: "clipstack://pause?minutes=5  ·  clipstack://resume")
             }
 
             Section(L10n.text("关于与更新", en: "About & Updates")) {
@@ -412,6 +486,20 @@ struct ClipStackSettings: View {
                 store.syncSnippetsNow()
             }
         }
+    }
+
+    private func addCustomSecretRegex() {
+        secretPatternError = nil
+        if store.addCustomSecretPattern(newSecretPattern) {
+            newSecretPattern = ""
+        } else {
+            secretPatternError = L10n.text("正则表达式语法无效，请检查后重试。", en: "Invalid regular expression syntax.")
+        }
+    }
+
+    private func addCustomTrackingParam() {
+        store.addCustomTrackingParam(newTrackingParam)
+        newTrackingParam = ""
     }
 
     private func addCustomExcludedApp() {

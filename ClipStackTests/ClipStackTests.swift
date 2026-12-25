@@ -527,4 +527,42 @@ final class ClipStackTests: XCTestCase {
         XCTAssertEqual(ListDensity.compact.rowHeight(quick: false), 35)
         XCTAssertEqual(ListDensity.comfortable.rowHeight(quick: false), 43)
     }
+
+    // MARK: - v1.5.0: URL Scheme, Custom Rules & AI Request Builder
+
+    func testURLCommandRouterParsing() {
+        XCTAssertEqual(URLCommand.parse(URL(string: "clipstack://open")!), .openLibrary)
+        XCTAssertEqual(URLCommand.parse(URL(string: "clipstack://quick")!), .toggleQuick)
+        XCTAssertEqual(URLCommand.parse(URL(string: "clipstack://search?q=swift")!), .search("swift"))
+        XCTAssertEqual(URLCommand.parse(URL(string: "clipstack://paste-next")!), .pasteNextStack)
+        XCTAssertEqual(URLCommand.parse(URL(string: "clipstack://pause?minutes=10")!), .pause(minutes: 10))
+        XCTAssertEqual(URLCommand.parse(URL(string: "clipstack://pause")!), .pause(minutes: nil))
+        XCTAssertEqual(URLCommand.parse(URL(string: "clipstack://resume")!), .resume)
+        XCTAssertEqual(URLCommand.parse(URL(string: "clipstack://settings")!), .openSettings)
+        XCTAssertNil(URLCommand.parse(URL(string: "https://example.com")!))
+    }
+
+    func testCustomSecretRegexCustomURLParamsAndAIRequestBuilder() throws {
+        XCTAssertTrue(store.addCustomSecretPattern(#"CORP_TOK_[0-9]{8}"#))
+        XCTAssertFalse(store.addCustomSecretPattern("[invalid-regex"))
+        XCTAssertNotNil(ClipboardRules.detectSecret(in: "token=CORP_TOK_12345678", customPatterns: store.customSecretPatterns))
+
+        store.addCustomTrackingParam("share_id")
+        let cleaned = ClipboardRules.cleanTrackingParameters(
+            from: "https://example.com/item?id=9&share_id=xyz&utm_source=app",
+            extraKeys: store.customTrackingParams
+        )
+        XCTAssertEqual(cleaned, "https://example.com/item?id=9")
+
+        // AI transforms disabled by default
+        XCTAssertThrowsError(try AITransformService.buildRequest(action: .summarize, text: "hello", config: .defaultOllama))
+
+        var cfg = AIConfig.defaultOllama
+        cfg.enabled = true
+        cfg.apiKey = "test-key"
+        let req = try AITransformService.buildRequest(action: .translate, text: "hello", config: cfg)
+        XCTAssertEqual(req.httpMethod, "POST")
+        XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer test-key")
+        XCTAssertNotNil(req.httpBody)
+    }
 }

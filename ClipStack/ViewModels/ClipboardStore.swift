@@ -146,6 +146,24 @@ final class ClipboardStore: ObservableObject {
             defaults.set(listDensity.rawValue, forKey: Self.listDensityKey)
         }
     }
+    @Published var customSecretPatterns: [String] {
+        didSet {
+            defaults.set(customSecretPatterns, forKey: Self.customSecretPatternsKey)
+        }
+    }
+    @Published var customTrackingParams: [String] {
+        didSet {
+            defaults.set(customTrackingParams, forKey: Self.customTrackingParamsKey)
+        }
+    }
+    @Published var aiConfig: AIConfig {
+        didSet {
+            if let data = try? JSONEncoder().encode(aiConfig) {
+                defaults.set(data, forKey: Self.aiConfigKey)
+            }
+        }
+    }
+    @Published var pendingSearchQuery: String?
     @Published var ignoreSensitivePasteboard: Bool {
         didSet {
             defaults.set(ignoreSensitivePasteboard, forKey: Self.ignoreSensitiveKey)
@@ -206,6 +224,9 @@ final class ClipboardStore: ObservableObject {
     private static let themeModeKey = "clipstack.themeMode.v1"
     private static let accentPaletteKey = "clipstack.accentPalette.v1"
     private static let listDensityKey = "clipstack.listDensity.v1"
+    private static let customSecretPatternsKey = "clipstack.customSecretPatterns.v1"
+    private static let customTrackingParamsKey = "clipstack.customTrackingParams.v1"
+    private static let aiConfigKey = "clipstack.aiConfig.v1"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -278,6 +299,14 @@ final class ClipboardStore: ObservableObject {
         self.themeMode = defaults.string(forKey: Self.themeModeKey).flatMap(AppThemeMode.init(rawValue:)) ?? .system
         self.accentPalette = defaults.string(forKey: Self.accentPaletteKey).flatMap(AppAccentPalette.init(rawValue:)) ?? .classic
         self.listDensity = defaults.string(forKey: Self.listDensityKey).flatMap(ListDensity.init(rawValue:)) ?? .comfortable
+        self.customSecretPatterns = defaults.stringArray(forKey: Self.customSecretPatternsKey) ?? []
+        self.customTrackingParams = defaults.stringArray(forKey: Self.customTrackingParamsKey) ?? []
+        if let aiData = defaults.data(forKey: Self.aiConfigKey),
+           let decodedAI = try? JSONDecoder().decode(AIConfig.self, from: aiData) {
+            self.aiConfig = decodedAI
+        } else {
+            self.aiConfig = .defaultOllama
+        }
 
         if defaults.object(forKey: Self.ignoreSensitiveKey) != nil {
             self.ignoreSensitivePasteboard = defaults.bool(forKey: Self.ignoreSensitiveKey)
@@ -564,16 +593,41 @@ final class ClipboardStore: ObservableObject {
         stackHotKeyShortcut = .defaultPasteStack
     }
 
+    func addCustomSecretPattern(_ pattern: String) -> Bool {
+        let trimmed = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard ClipboardRules.isValidRegex(trimmed) else { return false }
+        if !customSecretPatterns.contains(trimmed) {
+            customSecretPatterns.append(trimmed)
+        }
+        return true
+    }
+
+    func removeCustomSecretPattern(_ pattern: String) {
+        customSecretPatterns.removeAll { $0 == pattern }
+    }
+
+    func addCustomTrackingParam(_ key: String) {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty, !customTrackingParams.contains(trimmed) else { return }
+        customTrackingParams.append(trimmed)
+    }
+
+    func removeCustomTrackingParam(_ key: String) {
+        customTrackingParams.removeAll { $0 == key }
+    }
+
     func add(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        if enableSecretGuard, ClipboardRules.detectSecret(in: text) != nil {
+        if enableSecretGuard, ClipboardRules.detectSecret(in: text, customPatterns: customSecretPatterns) != nil {
             return
         }
         if let colorHex = text.detectedHexColor {
             add(ClipboardEntry(kind: .color, text: text, colorHex: colorHex, sourceApp: currentSourceAppName()))
         } else if TextTransformer.detectURL(in: text) != nil {
-            let finalURL = cleanURLTrackingParams ? ClipboardRules.cleanTrackingParameters(from: trimmed) : trimmed
+            let finalURL = cleanURLTrackingParams
+                ? ClipboardRules.cleanTrackingParameters(from: trimmed, extraKeys: customTrackingParams)
+                : trimmed
             add(ClipboardEntry(kind: .link, text: finalURL, sourceApp: currentSourceAppName()))
         } else {
             let processed = trimTrailingWhitespace ? ClipboardRules.trimTrailingWhitespacePerLine(text) : text
@@ -907,7 +961,7 @@ final class ClipboardStore: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
-        if enableSecretGuard, let secretKind = ClipboardRules.detectSecret(in: text) {
+        if enableSecretGuard, let secretKind = ClipboardRules.detectSecret(in: text, customPatterns: customSecretPatterns) {
             HUDPanelController.shared.show(
                 icon: "shield.lefthalf.filled.badge.checkmark",
                 title: L10n.text("敏感凭据已拦截", en: "Secret Blocked"),
@@ -922,7 +976,9 @@ final class ClipboardStore: ObservableObject {
         }
 
         if TextTransformer.detectURL(in: text) != nil {
-            let finalURL = cleanURLTrackingParams ? ClipboardRules.cleanTrackingParameters(from: trimmed) : trimmed
+            let finalURL = cleanURLTrackingParams
+                ? ClipboardRules.cleanTrackingParameters(from: trimmed, extraKeys: customTrackingParams)
+                : trimmed
             return ClipboardEntry(kind: .link, text: finalURL, sourceApp: sourceApp)
         }
 

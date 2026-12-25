@@ -65,6 +65,7 @@ struct ClipboardPreview: View {
     let isRunningOCR: Bool
     let runOCR: () -> Void
     let itemProvider: () -> NSItemProvider
+    var aiConfig: AIConfig = .defaultOllama
 
     @State private var copiedTag: String?
     @State private var editingSnippet = false
@@ -75,6 +76,10 @@ struct ClipboardPreview: View {
     @State private var showingQRCode = false
     @State private var renderMarkdown = false
     @State private var zoomActualImage = false
+    @State private var runningAI = false
+    @State private var aiOutput: String?
+    @State private var aiError: String?
+    @State private var aiActionTitle: String = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -168,9 +173,24 @@ struct ClipboardPreview: View {
                                 Label(action.title, systemImage: action.icon)
                             }
                         }
+                        if aiConfig.enabled {
+                            Divider()
+                            ForEach(AITransformAction.allCases) { aiAction in
+                                Button {
+                                    runAITransform(aiAction, text: text)
+                                } label: {
+                                    Label(aiAction.title, systemImage: aiAction.icon)
+                                }
+                            }
+                        }
                     } label: {
-                        Image(systemName: "wand.and.stars")
-                            .frame(width: 26, height: 28)
+                        if runningAI {
+                            ProgressView().controlSize(.small)
+                                .frame(width: 26, height: 28)
+                        } else {
+                            Image(systemName: "wand.and.stars")
+                                .frame(width: 26, height: 28)
+                        }
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
@@ -307,6 +327,23 @@ struct ClipboardPreview: View {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
+            if let aiOutput {
+                aiResultCard(result: aiOutput)
+                    .padding(.top, 10)
+            } else if let aiError {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Text(aiError).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    Spacer()
+                    Button { self.aiError = nil } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }.buttonStyle(.plain)
+                }
+                .padding(10)
+                .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                .padding(.top, 8)
+            }
+
             HStack(spacing: 8) {
                 Label(entry.kind.title, systemImage: entry.kind.icon)
                 if entry.kind == .text || entry.kind == .link {
@@ -348,6 +385,62 @@ struct ClipboardPreview: View {
             try? await Task.sleep(for: .seconds(1.6))
             if !Task.isCancelled { copiedTag = nil }
         }
+    }
+
+    private func runAITransform(_ action: AITransformAction, text: String) {
+        runningAI = true
+        aiError = nil
+        aiOutput = nil
+        aiActionTitle = action.title
+        let config = aiConfig
+        Task {
+            do {
+                let output = try await AITransformService.run(action: action, text: text, config: config)
+                runningAI = false
+                aiOutput = output
+            } catch {
+                runningAI = false
+                aiError = error.localizedDescription
+            }
+        }
+    }
+
+    private func aiResultCard(result: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(aiActionTitle, systemImage: "sparkles")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.accentColor)
+                Spacer()
+                Button(L10n.text("复制结果", en: "Copy")) {
+                    copyText(result)
+                    flashCopied(aiActionTitle)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Button(L10n.text("替换原文", en: "Replace")) {
+                    updateText(result)
+                    aiOutput = nil
+                    flashCopied(L10n.text("已替换", en: "Replaced"))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                Button { aiOutput = nil } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            ScrollView {
+                Text(verbatim: result)
+                    .font(.system(size: 12.5))
+                    .lineSpacing(4)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 120)
+        }
+        .padding(12)
+        .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func flashCopied(_ tag: String) {

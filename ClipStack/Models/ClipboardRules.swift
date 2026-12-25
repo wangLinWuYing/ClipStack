@@ -20,26 +20,42 @@ enum ClipboardRules {
     ]
 
     /// Returns the matched secret rule name if the text appears to contain a sensitive credential.
-    static func detectSecret(in text: String) -> String? {
+    static func detectSecret(in text: String, customPatterns: [String] = []) -> String? {
         for rule in secretPatterns {
             if text.range(of: rule.pattern, options: .regularExpression) != nil {
                 return rule.name
             }
         }
+        for pattern in customPatterns {
+            let trimmed = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if (try? NSRegularExpression(pattern: trimmed)) != nil,
+               text.range(of: trimmed, options: .regularExpression) != nil {
+                return L10n.text("自定义规则", en: "Custom Rule")
+            }
+        }
         return nil
     }
 
+    static func isValidRegex(_ pattern: String) -> Bool {
+        let trimmed = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return (try? NSRegularExpression(pattern: trimmed)) != nil
+    }
+
     /// Removes common analytics/tracking query parameters (utm_*, fbclid, spm, etc.) from a URL string.
-    static func cleanTrackingParameters(from urlString: String) -> String {
+    static func cleanTrackingParameters(from urlString: String, extraKeys: [String] = []) -> String {
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var components = URLComponents(string: trimmed),
               let items = components.queryItems, !items.isEmpty else {
             return trimmed
         }
+        let extraSet = Set(extraKeys.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
         let filtered = items.filter { item in
             let lower = item.name.lowercased()
             if lower.hasPrefix("utm_") { return false }
-            return !trackingQueryKeys.contains(lower)
+            if trackingQueryKeys.contains(lower) || extraSet.contains(lower) { return false }
+            return true
         }
         guard filtered.count != items.count else { return trimmed }
         components.queryItems = filtered.isEmpty ? nil : filtered

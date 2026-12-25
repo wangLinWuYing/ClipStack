@@ -24,6 +24,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard let command = URLCommand.parse(url) else { continue }
+            handle(command)
+        }
+    }
+
+    private func handle(_ command: URLCommand) {
+        switch command {
+        case .openLibrary:
+            showLibrary()
+        case .toggleQuick:
+            windows.toggleQuick()
+        case .search(let query):
+            store.pendingSearchQuery = query
+            showLibrary()
+        case .pasteNextStack:
+            windows.pasteNextFromStackGlobally()
+        case .pause(let minutes):
+            store.pauseMonitoring(minutes: minutes)
+            let title = minutes.map { L10n.text("隐身模式：已暂停 \($0) 分钟", en: "Incognito: Paused for \($0)m") }
+                ?? L10n.text("隐身模式：已暂停监听", en: "Incognito: Monitoring Paused")
+            HUDPanelController.shared.show(icon: "eye.slash.fill", title: title, tint: .orange)
+        case .resume:
+            resumeMonitoring()
+        case .openSettings:
+            showSettings()
+        }
+    }
+
     private func registerHotKeys() {
         store.hotKeyRegistered = hotKeyCenter.register(slot: .quickPanel, shortcut: store.hotKeyShortcut) { [weak self] in
             self?.windows.toggleQuick()

@@ -112,7 +112,8 @@ struct ClipboardPanelView: View {
                                     quickLook: { QuickLookCoordinator.shared.togglePreview(for: selected, storage: store.storage) },
                                     isRunningOCR: store.ocrInProgressIDs.contains(selected.id),
                                     runOCR: { store.runOCR(for: selected) },
-                                    itemProvider: { selected.itemProvider(storage: store.storage) }
+                                    itemProvider: { selected.itemProvider(storage: store.storage) },
+                                    aiConfig: store.aiConfig
                                 )
                                 .id(selected.id)
                                 .transition(.opacity)
@@ -155,6 +156,11 @@ struct ClipboardPanelView: View {
         .onChange(of: favoritesOnly) { selectedID = nil }
         .onChange(of: sourceAppFilter) { selectedID = nil }
         .onChange(of: selectedGroup) { selectedID = nil }
+        .onChange(of: store.pendingSearchQuery) { _, pending in
+            guard !quick, let pending else { return }
+            search = pending
+            store.pendingSearchQuery = nil
+        }
         .task(id: copiedID) {
             guard copiedID != nil else { return }
             try? await Task.sleep(for: .seconds(1.5))
