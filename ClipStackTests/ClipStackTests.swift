@@ -449,4 +449,45 @@ final class ClipStackTests: XCTestCase {
         XCTAssertEqual(ClipboardEntryKind.link.title, "链接")
         L10n.currentLanguage = .system
     }
+
+    // MARK: - v1.2.0: Secret Guard, URL Cleaner, Syntax Highlighting & Image Compression
+
+    func testSecretGuardAndURLTrackingCleaner() {
+        XCTAssertNotNil(ClipboardRules.detectSecret(in: "sk-proj-1234567890abcdefghijklmnop"))
+        XCTAssertNotNil(ClipboardRules.detectSecret(in: "ghp_1234567890abcdefghijklmnop1234"))
+        XCTAssertNotNil(ClipboardRules.detectSecret(in: "AKIAIOSFODNN7EXAMPLE"))
+        XCTAssertNotNil(ClipboardRules.detectSecret(in: "-----BEGIN RSA PRIVATE KEY-----\nMIIE..."))
+        XCTAssertNil(ClipboardRules.detectSecret(in: "Normal developer note about ClipStack"))
+
+        // Secret Guard prevents storing detected keys via store.add(_:)
+        store.enableSecretGuard = true
+        store.add("ghp_1234567890abcdefghijklmnop1234")
+        XCTAssertTrue(store.entries.isEmpty)
+
+        // URL tracking parameter stripping keeps meaningful query params
+        let dirtyURL = "https://example.com/post?id=42&utm_source=twitter&utm_medium=social&fbclid=abc123&lang=zh"
+        let cleanURL = ClipboardRules.cleanTrackingParameters(from: dirtyURL)
+        XCTAssertEqual(cleanURL, "https://example.com/post?id=42&lang=zh")
+
+        let onlyTrackers = "https://example.com/page?spm=123&utm_campaign=launch"
+        XCTAssertEqual(ClipboardRules.cleanTrackingParameters(from: onlyTrackers), "https://example.com/page")
+
+        XCTAssertEqual(ClipboardRules.trimTrailingWhitespacePerLine("line1   \nline2\t\nline3"), "line1\nline2\nline3")
+    }
+
+    func testSyntaxHighlighterAndImageOptimization() {
+        let highlighted = SyntaxHighlighter.highlightLine("let count = 42 // comment")
+        XCTAssertEqual(String(highlighted.characters), "let count = 42 // comment")
+
+        let bigImage = NSImage(size: NSSize(width: 400, height: 200))
+        bigImage.lockFocus()
+        NSColor.systemIndigo.setFill()
+        NSRect(x: 0, y: 0, width: 400, height: 200).fill()
+        bigImage.unlockFocus()
+        let png = NSBitmapImageRep(data: bigImage.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+
+        let resized = ClipboardStorage.optimizeImageData(png, maxDimension: 160, compressLarge: true)
+        XCTAssertLessThanOrEqual(max(resized.width, resized.height), 160)
+        XCTAssertGreaterThan(resized.data.count, 0)
+    }
 }

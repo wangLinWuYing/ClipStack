@@ -110,6 +110,11 @@ struct ClipStackSettings: View {
                     Text(L10n.text("自动跳过标记为 Concealed / Transient 的剪贴板内容。", en: "Automatically skips Concealed and Transient pasteboard types."))
                 }
 
+                Toggle(isOn: $store.enableSecretGuard) {
+                    Label(L10n.text("敏感凭据正则防火墙（Secret Guard）", en: "Secret Guard (Regex Filter)"), systemImage: "key.slash")
+                    Text(L10n.text("自动拦截 API Key（sk-/ghp_/AKIA）与私钥 PEM，防止误存历史。", en: "Automatically blocks API keys (sk-, ghp_, AKIA) and PEM private keys."))
+                }
+
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("忽略以下应用")
@@ -146,6 +151,30 @@ struct ClipStackSettings: View {
                     }
                 }
                 .padding(.vertical, 2)
+            }
+
+            Section(L10n.text("剪贴板自动规则与图片优化", en: "Auto-Rules & Image Protection")) {
+                Toggle(isOn: $store.cleanURLTrackingParams) {
+                    Label(L10n.text("URL 跟踪参数自动净化", en: "Strip URL Tracking Parameters"), systemImage: "link.badge.plus")
+                    Text(L10n.text("自动移除 utm_*、spm、fbclid、gclid、igsh 等跟踪参数。", en: "Automatically removes utm_*, fbclid, gclid, spm and similar trackers."))
+                }
+
+                Toggle(isOn: $store.trimTrailingWhitespace) {
+                    Label(L10n.text("自动清理多行文本行尾空白", en: "Trim Trailing Line Whitespace"), systemImage: "text.alignleft")
+                    Text(L10n.text("复制终端输出或代码时自动去除每行末尾多余空格。", en: "Strips trailing spaces/tabs on each line of copied text."))
+                }
+
+                Picker(L10n.text("截图最大边长限制", en: "Max Screenshot Dimension"), selection: $store.maxImageDimension) {
+                    Text(L10n.text("原始分辨率（不缩放）", en: "Original (No Resize)")).tag(0)
+                    Text("2560 px").tag(2560)
+                    Text("1920 px").tag(1920)
+                    Text("1440 px").tag(1440)
+                }
+
+                Toggle(isOn: $store.compressLargeImages) {
+                    Label(L10n.text("超大截图自动压缩（> 1.5 MB）", en: "Compress Large Screenshots (> 1.5 MB)"), systemImage: "photo.badge.arrow.down")
+                    Text(L10n.text("将超大 PNG 自动转为高画质 JPEG，大幅降低磁盘占用。", en: "Converts oversized PNGs to high-quality JPEG to save disk space."))
+                }
             }
 
             Section(L10n.text("本机历史与存储（SQLite + FTS5）", en: "History & Storage (SQLite + FTS5)")) {

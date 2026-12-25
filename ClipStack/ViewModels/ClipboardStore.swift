@@ -100,6 +100,31 @@ final class ClipboardStore: ObservableObject {
             defaults.set(quickPanelPosition.rawValue, forKey: Self.quickPanelPositionKey)
         }
     }
+    @Published var enableSecretGuard: Bool {
+        didSet {
+            defaults.set(enableSecretGuard, forKey: Self.enableSecretGuardKey)
+        }
+    }
+    @Published var cleanURLTrackingParams: Bool {
+        didSet {
+            defaults.set(cleanURLTrackingParams, forKey: Self.cleanURLTrackingKey)
+        }
+    }
+    @Published var trimTrailingWhitespace: Bool {
+        didSet {
+            defaults.set(trimTrailingWhitespace, forKey: Self.trimTrailingWhitespaceKey)
+        }
+    }
+    @Published var maxImageDimension: Int {
+        didSet {
+            defaults.set(maxImageDimension, forKey: Self.maxImageDimensionKey)
+        }
+    }
+    @Published var compressLargeImages: Bool {
+        didSet {
+            defaults.set(compressLargeImages, forKey: Self.compressLargeImagesKey)
+        }
+    }
     @Published var ignoreSensitivePasteboard: Bool {
         didSet {
             defaults.set(ignoreSensitivePasteboard, forKey: Self.ignoreSensitiveKey)
@@ -151,6 +176,11 @@ final class ClipboardStore: ObservableObject {
     private static let enableSnippetSyncKey = "clipstack.enableSnippetSync.v1"
     private static let snippetSyncDirKey = "clipstack.snippetSyncDir.v1"
     private static let quickPanelPositionKey = "clipstack.quickPanelPosition.v1"
+    private static let enableSecretGuardKey = "clipstack.enableSecretGuard.v1"
+    private static let cleanURLTrackingKey = "clipstack.cleanURLTracking.v1"
+    private static let trimTrailingWhitespaceKey = "clipstack.trimTrailingWhitespace.v1"
+    private static let maxImageDimensionKey = "clipstack.maxImageDimension.v1"
+    private static let compressLargeImagesKey = "clipstack.compressLargeImages.v1"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -209,6 +239,16 @@ final class ClipboardStore: ObservableObject {
         } else {
             self.quickPanelPosition = .center
         }
+
+        self.enableSecretGuard = defaults.object(forKey: Self.enableSecretGuardKey) != nil
+            ? defaults.bool(forKey: Self.enableSecretGuardKey) : true
+        self.cleanURLTrackingParams = defaults.object(forKey: Self.cleanURLTrackingKey) != nil
+            ? defaults.bool(forKey: Self.cleanURLTrackingKey) : true
+        self.trimTrailingWhitespace = defaults.bool(forKey: Self.trimTrailingWhitespaceKey)
+        self.maxImageDimension = defaults.object(forKey: Self.maxImageDimensionKey) != nil
+            ? defaults.integer(forKey: Self.maxImageDimensionKey) : 1920
+        self.compressLargeImages = defaults.object(forKey: Self.compressLargeImagesKey) != nil
+            ? defaults.bool(forKey: Self.compressLargeImagesKey) : true
 
         if defaults.object(forKey: Self.ignoreSensitiveKey) != nil {
             self.ignoreSensitivePasteboard = defaults.bool(forKey: Self.ignoreSensitiveKey)
@@ -476,12 +516,17 @@ final class ClipboardStore: ObservableObject {
     func add(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        if enableSecretGuard, ClipboardRules.detectSecret(in: text) != nil {
+            return
+        }
         if let colorHex = text.detectedHexColor {
             add(ClipboardEntry(kind: .color, text: text, colorHex: colorHex, sourceApp: currentSourceAppName()))
         } else if TextTransformer.detectURL(in: text) != nil {
-            add(ClipboardEntry(kind: .link, text: trimmed, sourceApp: currentSourceAppName()))
+            let finalURL = cleanURLTrackingParams ? ClipboardRules.cleanTrackingParameters(from: trimmed) : trimmed
+            add(ClipboardEntry(kind: .link, text: finalURL, sourceApp: currentSourceAppName()))
         } else {
-            add(ClipboardEntry(kind: .text, text: text, sourceApp: currentSourceAppName()))
+            let processed = trimTrailingWhitespace ? ClipboardRules.trimTrailingWhitespacePerLine(text) : text
+            add(ClipboardEntry(kind: .text, text: processed, sourceApp: currentSourceAppName()))
         }
     }
 
@@ -784,18 +829,23 @@ final class ClipboardStore: ObservableObject {
             return ClipboardEntry(kind: .color, colorHex: color.clipStackHexString, sourceApp: sourceApp)
         }
 
-        if let image = NSImage(pasteboard: pasteboard), let data = image.pngData {
+        if let image = NSImage(pasteboard: pasteboard), let rawPNG = image.pngData {
             let entryID = UUID()
-            let hash = ClipboardStorage.sha256Hex(for: data)
-            let fileName = storage.saveImageData(data, for: entryID)
+            let optimized = ClipboardStorage.optimizeImageData(
+                rawPNG,
+                maxDimension: maxImageDimension,
+                compressLarge: compressLargeImages
+            )
+            let hash = ClipboardStorage.sha256Hex(for: optimized.data)
+            let fileName = storage.saveImageData(optimized.data, for: entryID, fileExtension: optimized.fileExtension)
             return ClipboardEntry(
                 id: entryID,
                 kind: .image,
-                imageData: fileName == nil ? data : nil,
+                imageData: fileName == nil ? optimized.data : nil,
                 imageFileName: fileName,
-                imageWidth: Int(image.size.width),
-                imageHeight: Int(image.size.height),
-                imageByteCount: data.count,
+                imageWidth: optimized.width,
+                imageHeight: optimized.height,
+                imageByteCount: optimized.data.count,
                 imageHash: hash,
                 sourceApp: sourceApp
             )
@@ -805,14 +855,26 @@ final class ClipboardStore: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
+        if enableSecretGuard, let secretKind = ClipboardRules.detectSecret(in: text) {
+            HUDPanelController.shared.show(
+                icon: "shield.lefthalf.filled.badge.checkmark",
+                title: L10n.text("敏感凭据已拦截", en: "Secret Blocked"),
+                subtitle: L10n.text("检测到 \(secretKind)，未保存到历史", en: "Detected \(secretKind), not saved"),
+                tint: .orange
+            )
+            return nil
+        }
+
         if let colorHex = text.detectedHexColor {
             return ClipboardEntry(kind: .color, text: text, colorHex: colorHex, sourceApp: sourceApp)
         }
 
         if TextTransformer.detectURL(in: text) != nil {
-            return ClipboardEntry(kind: .link, text: trimmed, sourceApp: sourceApp)
+            let finalURL = cleanURLTrackingParams ? ClipboardRules.cleanTrackingParameters(from: trimmed) : trimmed
+            return ClipboardEntry(kind: .link, text: finalURL, sourceApp: sourceApp)
         }
 
+        let processedText = trimTrailingWhitespace ? ClipboardRules.trimTrailingWhitespacePerLine(text) : text
         let entryID = UUID()
         let rtfFile = pasteboard.data(forType: .rtf).flatMap { storage.saveRichData($0, for: entryID, fileExtension: "rtf") }
         let htmlFile = pasteboard.data(forType: .html).flatMap { storage.saveRichData($0, for: entryID, fileExtension: "html") }
@@ -820,7 +882,7 @@ final class ClipboardStore: ObservableObject {
         return ClipboardEntry(
             id: entryID,
             kind: .text,
-            text: text,
+            text: processedText,
             sourceApp: sourceApp,
             rtfFileName: rtfFile,
             htmlFileName: htmlFile

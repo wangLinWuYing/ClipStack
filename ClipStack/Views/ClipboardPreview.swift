@@ -231,6 +231,10 @@ struct ClipboardPreview: View {
                     .help(entry.ocrText == nil ? "识别图片中的文字（OCR）" : "重新识别图片文字")
                 }
 
+                SharePickerButton(items: shareItems)
+                    .frame(width: 28, height: 28)
+                    .help(L10n.text("系统分享 / AirDrop", en: "Share / AirDrop"))
+
                 Button(action: enqueueStack) {
                     Image(systemName: "square.stack.3d.up")
                         .frame(width: 30, height: 30)
@@ -561,6 +565,21 @@ struct ClipboardPreview: View {
         }
     }
 
+    private var shareItems: [Any] {
+        switch entry.kind {
+        case .file:
+            return entry.fileURLs
+        case .image:
+            if let image = entry.image { return [image] }
+            return []
+        case .link:
+            if let url = entry.url { return [url] }
+            return [entry.detailText]
+        case .text, .color:
+            return [entry.detailText]
+        }
+    }
+
     private func jwtSection(title: String, json: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -570,11 +589,11 @@ struct ClipboardPreview: View {
                     copyText(json)
                     flashCopied("JWT \(title)")
                 } label: {
-                    Label("复制", systemImage: "doc.on.doc").font(.caption)
+                    Label(L10n.text("复制", en: "Copy"), systemImage: "doc.on.doc").font(.caption)
                 }
                 .buttonStyle(.borderless)
             }
-            Text(verbatim: json)
+            Text(SyntaxHighlighter.highlightBlock(json))
                 .font(.system(size: 12, design: .monospaced))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -611,13 +630,13 @@ struct ClipboardPreview: View {
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(.tertiary)
                                 .frame(width: gutterWidth, alignment: .trailing)
-                            Text(verbatim: line.isEmpty ? " " : line)
+                            Text(SyntaxHighlighter.highlightLine(line))
                                 .font(.system(size: 13, design: .monospaced))
                                 .textSelection(.enabled)
                         }
                     }
                 } else {
-                    Text(verbatim: text)
+                    Text(SyntaxHighlighter.highlightBlock(text))
                         .font(.system(size: 13, design: .monospaced))
                         .lineSpacing(3)
                         .textSelection(.enabled)
@@ -707,6 +726,40 @@ struct ClipboardPreview: View {
                     }
                 }
             }
+        }
+    }
+}
+
+private struct SharePickerButton: NSViewRepresentable {
+    let items: [Any]
+
+    func makeCoordinator() -> Coordinator { Coordinator(items: items) }
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(
+            image: NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: "Share") ?? NSImage(),
+            target: context.coordinator,
+            action: #selector(Coordinator.share(_:))
+        )
+        button.isBordered = false
+        button.bezelStyle = .inline
+        button.contentTintColor = .secondaryLabelColor
+        return button
+    }
+
+    func updateNSView(_ nsView: NSButton, context: Context) {
+        context.coordinator.items = items
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var items: [Any]
+        init(items: [Any]) { self.items = items }
+
+        @objc func share(_ sender: NSButton) {
+            guard !items.isEmpty else { return }
+            let picker = NSSharingServicePicker(items: items)
+            picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         }
     }
 }

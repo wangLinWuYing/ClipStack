@@ -105,9 +105,9 @@ final class ClipboardStorage {
         return database.ftsSearchIDs(query: query)
     }
 
-    func saveImageData(_ data: Data, for id: UUID) -> String? {
+    func saveImageData(_ data: Data, for id: UUID, fileExtension ext: String = "png") -> String? {
         ensureDirectories()
-        let fileName = "\(id.uuidString).png"
+        let fileName = "\(id.uuidString).\(ext)"
         let url = imagesDirectory.appendingPathComponent(fileName)
         do {
             try data.write(to: url, options: [.atomic])
@@ -118,6 +118,45 @@ final class ClipboardStorage {
         } catch {
             return nil
         }
+    }
+
+    /// Downscales oversized screenshots and optionally compresses large PNGs to high-quality JPEG to protect disk space.
+    static func optimizeImageData(
+        _ pngData: Data,
+        maxDimension: Int,
+        compressLarge: Bool
+    ) -> (data: Data, fileExtension: String, width: Int, height: Int) {
+        var workingImage = NSImage(data: pngData)
+        var width = Int(workingImage?.size.width ?? 0)
+        var height = Int(workingImage?.size.height ?? 0)
+
+        if maxDimension > 0, max(width, height) > maxDimension,
+           let resized = downsampleThumbnail(from: pngData, maxPixelSize: maxDimension) {
+            workingImage = resized
+            width = Int(resized.size.width)
+            height = Int(resized.size.height)
+            if let tiff = resized.tiffRepresentation,
+               let bitmap = NSBitmapImageRep(data: tiff) {
+                if compressLarge, let jpg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.85]), jpg.count < pngData.count {
+                    return (jpg, "jpg", width, height)
+                }
+                if let resizedPNG = bitmap.representation(using: .png, properties: [:]) {
+                    return (resizedPNG, "png", width, height)
+                }
+            }
+        }
+
+        // Even if dimensions are within limit, compress very large (>1.5MB) images to JPEG when enabled.
+        if compressLarge, pngData.count > 1_500_000,
+           let img = workingImage,
+           let tiff = img.tiffRepresentation,
+           let bitmap = NSBitmapImageRep(data: tiff),
+           let jpg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.86]),
+           jpg.count < pngData.count {
+            return (jpg, "jpg", width, height)
+        }
+
+        return (pngData, "png", width, height)
     }
 
     func imageURL(for fileName: String) -> URL {
