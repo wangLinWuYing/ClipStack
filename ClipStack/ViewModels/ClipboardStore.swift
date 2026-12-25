@@ -3,6 +3,20 @@ import ApplicationServices
 import Carbon.HIToolbox
 import Combine
 
+enum QuickPanelPosition: String, CaseIterable, Identifiable {
+    case center
+    case nearMouse
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .center: return L10n.text("屏幕居中（Spotlight 风格）", en: "Center of Screen")
+        case .nearMouse: return L10n.text("跟随鼠标光标附近", en: "Near Mouse Cursor")
+        }
+    }
+}
+
 enum HistoryTimeGroup: String, CaseIterable, Identifiable {
     case today = "今天"
     case yesterday = "昨天"
@@ -66,8 +80,8 @@ final class ClipboardStore: ObservableObject {
     @Published var maxEntries: Int {
         didSet {
             defaults.set(maxEntries, forKey: Self.maxEntriesKey)
-            enforceMaxEntries()
-            save()
+            let evicted = enforceMaxEntries()
+            storage.deleteEntryRows(ids: evicted, fallbackAll: { self.entries })
         }
     }
     @Published var retentionDays: Int {
@@ -79,6 +93,11 @@ final class ClipboardStore: ObservableObject {
     @Published var appLanguage: AppLanguage {
         didSet {
             L10n.currentLanguage = appLanguage
+        }
+    }
+    @Published var quickPanelPosition: QuickPanelPosition {
+        didSet {
+            defaults.set(quickPanelPosition.rawValue, forKey: Self.quickPanelPositionKey)
         }
     }
     @Published var ignoreSensitivePasteboard: Bool {
@@ -131,6 +150,7 @@ final class ClipboardStore: ObservableObject {
     private static let enableImageOCRKey = "clipstack.enableImageOCR.v1"
     private static let enableSnippetSyncKey = "clipstack.enableSnippetSync.v1"
     private static let snippetSyncDirKey = "clipstack.snippetSyncDir.v1"
+    private static let quickPanelPositionKey = "clipstack.quickPanelPosition.v1"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -183,6 +203,12 @@ final class ClipboardStore: ObservableObject {
         }
 
         self.appLanguage = L10n.currentLanguage
+        if let rawPos = defaults.string(forKey: Self.quickPanelPositionKey),
+           let pos = QuickPanelPosition(rawValue: rawPos) {
+            self.quickPanelPosition = pos
+        } else {
+            self.quickPanelPosition = .center
+        }
 
         if defaults.object(forKey: Self.ignoreSensitiveKey) != nil {
             self.ignoreSensitivePasteboard = defaults.bool(forKey: Self.ignoreSensitiveKey)
@@ -219,10 +245,11 @@ final class ClipboardStore: ObservableObject {
         let cutoff = now.addingTimeInterval(-TimeInterval(retentionDays) * 86_400)
         let expired = entries.filter { !$0.isFavorite && $0.createdAt < cutoff }
         guard !expired.isEmpty else { return 0 }
-        let expiredIDs = Set(expired.map(\.id))
-        entries.removeAll { expiredIDs.contains($0.id) }
+        let expiredIDs = expired.map(\.id)
+        let expiredSet = Set(expiredIDs)
+        entries.removeAll { expiredSet.contains($0.id) }
         expired.forEach { storage.deleteAssociatedFiles(for: $0) }
-        save()
+        storage.deleteEntryRows(ids: expiredIDs, fallbackAll: { self.entries })
         return expired.count
     }
 
@@ -478,6 +505,7 @@ final class ClipboardStore: ObservableObject {
         var preservedBarcodes = incoming.detectedBarcodes
         var oldImageFiles: [String] = []
         var oldRichFiles: [String] = []
+        var removedIDs: [UUID] = []
         entries.removeAll { existing in
             guard existing.duplicateKey == incoming.duplicateKey else { return false }
             if existing.isFavorite { preservedFavorite = true }
@@ -494,6 +522,7 @@ final class ClipboardStore: ObservableObject {
             if let oldHTML = existing.htmlFileName, oldHTML != incoming.htmlFileName {
                 oldRichFiles.append(oldHTML)
             }
+            removedIDs.append(existing.id)
             return true
         }
         incoming.isFavorite = preservedFavorite
@@ -510,8 +539,9 @@ final class ClipboardStore: ObservableObject {
             enqueueToStack(incoming)
         }
 
-        enforceMaxEntries()
-        save()
+        let evictedIDs = enforceMaxEntries()
+        storage.deleteEntryRows(ids: removedIDs + evictedIDs, fallbackAll: { self.entries })
+        storage.upsertEntry(incoming, fallbackAll: { self.entries })
 
         if enableImageOCR, incoming.kind == .image, incoming.ocrText == nil {
             runOCR(for: incoming)
@@ -544,7 +574,9 @@ final class ClipboardStore: ObservableObject {
                 self.entries[index].detectedBarcodes = analysis.barcodes
                 changed = true
             }
-            if changed { self.save() }
+            if changed {
+                self.storage.upsertEntry(self.entries[index], fallbackAll: { self.entries })
+            }
         }
     }
 
@@ -641,7 +673,7 @@ final class ClipboardStore: ObservableObject {
         } else if entries[index].kind == .text, TextTransformer.detectURL(in: newText) != nil {
             entries[index].kind = .link
         }
-        save()
+        storage.upsertEntry(entries[index], fallbackAll: { self.entries })
     }
 
     func mergeEntries(_ selected: [ClipboardEntry], separator: String) -> String {
@@ -654,7 +686,7 @@ final class ClipboardStore: ObservableObject {
         entries.removeAll { ids.contains($0.id) }
         removed.forEach { storage.deleteAssociatedFiles(for: $0) }
         pasteStack.removeAll { ids.contains($0.id) }
-        save()
+        storage.deleteEntryRows(ids: Array(ids), fallbackAll: { self.entries })
     }
 
     func updateSnippet(_ entry: ClipboardEntry, alias: String?, group: String?) {
@@ -666,14 +698,14 @@ final class ClipboardStore: ObservableObject {
         if entries[index].alias != nil {
             entries[index].isFavorite = true
         }
-        save()
+        storage.upsertEntry(entries[index], fallbackAll: { self.entries })
         if enableSnippetSync { syncSnippetsNow() }
     }
 
     func toggleFavorite(_ entry: ClipboardEntry) {
         guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
         entries[index].isFavorite.toggle()
-        save()
+        storage.upsertEntry(entries[index], fallbackAll: { self.entries })
         if enableSnippetSync { syncSnippetsNow() }
     }
 
@@ -681,14 +713,14 @@ final class ClipboardStore: ObservableObject {
         entries.removeAll { $0.id == entry.id }
         storage.deleteAssociatedFiles(for: entry)
         pasteStack.removeAll { $0.id == entry.id }
-        save()
+        storage.deleteEntryRows(ids: [entry.id], fallbackAll: { self.entries })
     }
 
     func clearNonFavorites() {
         let removed = entries.filter { !$0.isFavorite }
         entries.removeAll { !$0.isFavorite }
         removed.forEach { storage.deleteAssociatedFiles(for: $0) }
-        save()
+        storage.deleteEntryRows(ids: removed.map(\.id), fallbackAll: { self.entries })
     }
 
     func countsByKind() -> [ClipboardEntryKind: Int] {
@@ -714,19 +746,21 @@ final class ClipboardStore: ObservableObject {
         )
     }
 
-    private func enforceMaxEntries() {
-        guard entries.count > maxEntries else { return }
+    @discardableResult
+    private func enforceMaxEntries() -> [UUID] {
+        guard entries.count > maxEntries else { return [] }
         let favorites = entries.filter(\.isFavorite)
         let regularLimit = max(0, maxEntries - favorites.count)
         let regular = entries.filter { !$0.isFavorite }
         let keptRegular = Array(regular.prefix(regularLimit))
-        let evicted = regular.dropFirst(regularLimit)
+        let evicted = Array(regular.dropFirst(regularLimit))
         for item in evicted {
             storage.deleteAssociatedFiles(for: item)
         }
         // Maintain chronological order among kept entries.
         let keptIDs = Set(favorites.map(\.id)).union(keptRegular.map(\.id))
         entries = entries.filter { keptIDs.contains($0.id) }
+        return evicted.map(\.id)
     }
 
     private func simulatePaste() {

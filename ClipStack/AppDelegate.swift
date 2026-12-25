@@ -50,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         icon?.size = NSSize(width: 18, height: 18)
         button.image = icon
         button.imageScaling = .scaleProportionallyDown
-        button.toolTip = "ClipStack · 打开历史记录，右键显示菜单"
+        button.toolTip = L10n.text("ClipStack · 打开历史记录，右键显示菜单", en: "ClipStack · Click to open history, right-click for menu")
         button.target = self
         button.action = #selector(statusClick)
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -63,8 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let button = self?.statusItem.button else { return }
                 button.appearsDisabled = paused
                 button.toolTip = paused
-                    ? "ClipStack（已暂停监听）· 右键恢复监听"
-                    : "ClipStack · 打开历史记录，右键显示菜单"
+                    ? L10n.text("ClipStack（已暂停监听）· 右键恢复监听", en: "ClipStack (Paused) · Right-click to resume")
+                    : L10n.text("ClipStack · 打开历史记录，右键显示菜单", en: "ClipStack · Click to open history, right-click for menu")
             }
             .store(in: &cancellables)
     }
@@ -76,33 +76,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         let menu = NSMenu()
-        menu.addItem(withTitle: "打开 ClipStack", action: #selector(showLibrary), keyEquivalent: "")
+        menu.addItem(withTitle: L10n.text("打开 ClipStack", en: "Open ClipStack"), action: #selector(showLibrary), keyEquivalent: "")
         menu.addItem(.separator())
 
         if store.isPaused {
-            menu.addItem(withTitle: "恢复剪贴板监听", action: #selector(resumeMonitoring), keyEquivalent: "")
+            menu.addItem(withTitle: L10n.text("恢复剪贴板监听", en: "Resume Monitoring"), action: #selector(resumeMonitoring), keyEquivalent: "")
         } else {
             let pauseMenu = NSMenu()
-            pauseMenu.addItem(withTitle: "暂停 5 分钟", action: #selector(pause5Minutes), keyEquivalent: "")
-            pauseMenu.addItem(withTitle: "暂停 15 分钟", action: #selector(pause15Minutes), keyEquivalent: "")
-            pauseMenu.addItem(withTitle: "暂停直到手动恢复", action: #selector(pauseIndefinitely), keyEquivalent: "")
+            pauseMenu.addItem(withTitle: L10n.text("暂停 5 分钟", en: "Pause for 5 Minutes"), action: #selector(pause5Minutes), keyEquivalent: "")
+            pauseMenu.addItem(withTitle: L10n.text("暂停 15 分钟", en: "Pause for 15 Minutes"), action: #selector(pause15Minutes), keyEquivalent: "")
+            pauseMenu.addItem(withTitle: L10n.text("暂停直到手动恢复", en: "Pause Until Resumed"), action: #selector(pauseIndefinitely), keyEquivalent: "")
             pauseMenu.items.forEach { $0.target = self }
-            let pauseItem = NSMenuItem(title: "隐身模式（暂停监听）", action: nil, keyEquivalent: "")
+            let pauseItem = NSMenuItem(title: L10n.text("隐身模式（暂停监听）", en: "Incognito Mode (Pause)"), action: nil, keyEquivalent: "")
             pauseItem.submenu = pauseMenu
             menu.addItem(pauseItem)
         }
 
         menu.addItem(.separator())
-        let stackTitle = store.isStackRecording ? "停止粘贴栈录制" : "开始粘贴栈录制"
+        let stackTitle = store.isStackRecording
+            ? L10n.text("停止粘贴栈录制", en: "Stop Paste Stack Recording")
+            : L10n.text("开始粘贴栈录制", en: "Start Paste Stack Recording")
         menu.addItem(withTitle: stackTitle, action: #selector(toggleStackRecording), keyEquivalent: "")
         if !store.pasteStack.isEmpty {
-            menu.addItem(withTitle: "粘贴栈下一条（剩余 \(store.pasteStack.count) 条 · \(store.stackHotKeyShortcut.displayString)）", action: #selector(pasteNextFromStack), keyEquivalent: "")
-            menu.addItem(withTitle: "清空粘贴栈", action: #selector(clearPasteStack), keyEquivalent: "")
+            menu.addItem(
+                withTitle: L10n.text(
+                    "粘贴栈下一条（剩余 \(store.pasteStack.count) 条 · \(store.stackHotKeyShortcut.displayString)）",
+                    en: "Paste Next from Stack (\(store.pasteStack.count) left · \(store.stackHotKeyShortcut.displayString))"
+                ),
+                action: #selector(pasteNextFromStack),
+                keyEquivalent: ""
+            )
+            menu.addItem(withTitle: L10n.text("清空粘贴栈", en: "Clear Paste Stack"), action: #selector(clearPasteStack), keyEquivalent: "")
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
+        menu.addItem(withTitle: L10n.text("设置…", en: "Settings…"), action: #selector(showSettings), keyEquivalent: ",")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "退出 ClipStack", action: #selector(quit), keyEquivalent: "q")
+        menu.addItem(withTitle: L10n.text("退出 ClipStack", en: "Quit ClipStack"), action: #selector(quit), keyEquivalent: "q")
         menu.items.forEach { $0.target = self }
         statusItem.menu = menu
         statusItem.button?.performClick(nil)
@@ -111,11 +120,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func showLibrary() { windows.showLibrary() }
     @objc func showSettings() { windows.showSettings() }
-    @objc private func resumeMonitoring() { store.resumeMonitoring() }
-    @objc private func pause5Minutes() { store.pauseMonitoring(minutes: 5) }
-    @objc private func pause15Minutes() { store.pauseMonitoring(minutes: 15) }
-    @objc private func pauseIndefinitely() { store.pauseMonitoring(minutes: nil) }
-    @objc private func toggleStackRecording() { store.toggleStackRecording() }
+    @objc private func resumeMonitoring() {
+        store.resumeMonitoring()
+        HUDPanelController.shared.show(icon: "eye.fill", title: L10n.text("已恢复剪贴板监听", en: "Monitoring Resumed"), tint: .green)
+    }
+    @objc private func pause5Minutes() {
+        store.pauseMonitoring(minutes: 5)
+        HUDPanelController.shared.show(icon: "eye.slash.fill", title: L10n.text("隐身模式：已暂停 5 分钟", en: "Incognito: Paused for 5m"), tint: .orange)
+    }
+    @objc private func pause15Minutes() {
+        store.pauseMonitoring(minutes: 15)
+        HUDPanelController.shared.show(icon: "eye.slash.fill", title: L10n.text("隐身模式：已暂停 15 分钟", en: "Incognito: Paused for 15m"), tint: .orange)
+    }
+    @objc private func pauseIndefinitely() {
+        store.pauseMonitoring(minutes: nil)
+        HUDPanelController.shared.show(icon: "eye.slash.fill", title: L10n.text("隐身模式：已暂停监听", en: "Incognito: Monitoring Paused"), tint: .orange)
+    }
+    @objc private func toggleStackRecording() {
+        store.toggleStackRecording()
+        HUDPanelController.shared.show(
+            icon: store.isStackRecording ? "square.stack.3d.up.fill" : "square.stack.3d.up",
+            title: store.isStackRecording
+                ? L10n.text("已开启粘贴栈录制", en: "Paste Stack Recording On")
+                : L10n.text("已停止粘贴栈录制", en: "Paste Stack Recording Off"),
+            tint: .indigo
+        )
+    }
     @objc private func pasteNextFromStack() { windows.pasteNextFromStack() }
     @objc private func clearPasteStack() { store.clearPasteStack() }
     @objc private func quit() { NSApp.terminate(nil) }

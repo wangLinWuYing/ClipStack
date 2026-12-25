@@ -76,20 +76,27 @@ final class ClipboardStorage {
         ensureDirectories()
         if database.isOpen {
             database.replaceAll(entries)
+        } else {
+            guard let data = try? JSONEncoder().encode(entries) else { return }
+            try? data.write(to: historyFileURL, options: [.atomic])
         }
-        guard let data = try? JSONEncoder().encode(entries) else { return }
-        try? data.write(to: historyFileURL, options: [.atomic])
     }
 
-    func upsertEntry(_ entry: ClipboardEntry) {
+    func upsertEntry(_ entry: ClipboardEntry, fallbackAll: () -> [ClipboardEntry]) {
+        ensureDirectories()
         if database.isOpen {
             database.upsert(entry)
+        } else {
+            saveEntries(fallbackAll())
         }
     }
 
-    func deleteEntryRow(id: UUID) {
+    func deleteEntryRows(ids: [UUID], fallbackAll: () -> [ClipboardEntry]) {
+        guard !ids.isEmpty else { return }
         if database.isOpen {
-            database.delete(id: id)
+            database.delete(ids: ids)
+        } else {
+            saveEntries(fallbackAll())
         }
     }
 
@@ -211,7 +218,8 @@ final class ClipboardStorage {
 
     func totalDiskUsageBytes() -> Int64 {
         var total: Int64 = 0
-        for fileURL in [historyFileURL, databaseURL] {
+        let walURL = URL(fileURLWithPath: databaseURL.path + "-wal")
+        for fileURL in [databaseURL, walURL, historyFileURL] {
             if let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) {
                 total += Int64(size)
             }

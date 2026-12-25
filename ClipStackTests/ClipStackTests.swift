@@ -411,4 +411,42 @@ final class ClipStackTests: XCTestCase {
         XCTAssertFalse(UpdateChecker.isNewer(remote: "1.0.0", current: "1.0.0"))
         XCTAssertFalse(UpdateChecker.isNewer(remote: "0.9.9", current: "1.0.0"))
     }
+
+    // MARK: - v1.1.0: Incremental SQLite Writes, QuickPanelPosition & L10n
+
+    func testIncrementalSQLiteUpsertDeleteAndQuickPanelPositioning() {
+        let e1 = ClipboardEntry(kind: .text, text: "alpha")
+        let e2 = ClipboardEntry(kind: .text, text: "beta")
+        store.add(e1)
+        store.add(e2)
+        XCTAssertEqual(storage.database.count(), 2)
+
+        store.toggleFavorite(e1)
+        let reloaded1 = ClipboardStorage(directory: tempDir).loadEntries(migrateLegacyDefaults: false)
+        XCTAssertTrue(reloaded1.first(where: { $0.id == e1.id })?.isFavorite == true)
+
+        store.delete(e2)
+        XCTAssertEqual(storage.database.count(), 1)
+
+        // Quick panel near-mouse frame stays clamped inside screen visibleFrame
+        let screenFrame = NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let panelSize = NSSize(width: 660, height: 424)
+        let edgeRect = ClipboardPanelController.quickPanelFrame(
+            position: .nearMouse,
+            mouseLocation: NSPoint(x: 1430, y: 20),
+            visibleFrame: screenFrame,
+            size: panelSize
+        )
+        XCTAssertGreaterThanOrEqual(edgeRect.minX, screenFrame.minX + 16)
+        XCTAssertGreaterThanOrEqual(edgeRect.minY, screenFrame.minY + 16)
+        XCTAssertLessThanOrEqual(edgeRect.maxX, screenFrame.maxX - 16)
+        XCTAssertLessThanOrEqual(edgeRect.maxY, screenFrame.maxY - 16)
+
+        // Bilingual toggle
+        L10n.currentLanguage = .en
+        XCTAssertEqual(ClipboardEntryKind.link.title, "Link")
+        L10n.currentLanguage = .zhHans
+        XCTAssertEqual(ClipboardEntryKind.link.title, "链接")
+        L10n.currentLanguage = .system
+    }
 }

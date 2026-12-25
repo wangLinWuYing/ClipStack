@@ -114,7 +114,7 @@ struct ClipboardPreview: View {
                             .foregroundStyle(editingText ? Color.accentColor : Color.secondary)
                             .frame(width: 30, height: 30)
                     }
-                    .help(editingText ? "退出编辑" : "编辑内容 / 插入动态模板占位符")
+                    .help(editingText ? L10n.text("退出编辑", en: "Exit Editor") : L10n.text("编辑内容 / 插入动态模板占位符", en: "Edit Text / Insert Template Placeholders"))
                 }
 
                 if entry.kind == .text || entry.kind == .link, let text = entry.text, !text.isEmpty {
@@ -125,10 +125,10 @@ struct ClipboardPreview: View {
                             .foregroundStyle(showingQRCode ? Color.accentColor : Color.secondary)
                             .frame(width: 30, height: 30)
                     }
-                    .help("生成二维码供手机扫码")
+                    .help(L10n.text("生成二维码供手机扫码", en: "Show QR Code"))
                     .popover(isPresented: $showingQRCode, arrowEdge: .bottom) {
                         VStack(spacing: 12) {
-                            Text("扫描二维码").font(.headline)
+                            Text(L10n.text("扫描二维码", en: "Scan QR Code")).font(.headline)
                             if let qr = SmartContentInspector.generateQRCode(from: text, size: 200) {
                                 Image(nsImage: qr)
                                     .interpolation(.none)
@@ -138,7 +138,7 @@ struct ClipboardPreview: View {
                                     .padding(10)
                                     .background(.white, in: RoundedRectangle(cornerRadius: 10))
                             } else {
-                                ContentUnavailableView("内容过长，无法生成二维码", systemImage: "qrcode")
+                                ContentUnavailableView(L10n.text("内容过长，无法生成二维码", en: "Content too long for QR code"), systemImage: "qrcode")
                                     .frame(width: 200, height: 140)
                             }
                             Text(String(text.prefix(80)))
@@ -250,23 +250,23 @@ struct ClipboardPreview: View {
                 .help("设置常用短语别名与分组")
                 .popover(isPresented: $editingSnippet, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("常用短语设置").font(.headline)
-                        TextField("触发别名（如 email、sql）", text: $draftAlias)
+                        Text(L10n.text("常用短语设置", en: "Snippet Settings")).font(.headline)
+                        TextField(L10n.text("触发别名（如 email、sql）", en: "Alias (e.g. email, sql)"), text: $draftAlias)
                             .textFieldStyle(.roundedBorder)
-                        TextField("分组标签（可选，如 工作、开发）", text: $draftGroup)
+                        TextField(L10n.text("分组标签（可选，如 工作、开发）", en: "Group (optional, e.g. Work, Dev)"), text: $draftGroup)
                             .textFieldStyle(.roundedBorder)
-                        Text("设置别名后将自动收藏，搜索别名可置顶命中。")
+                        Text(L10n.text("设置别名后将自动收藏，搜索别名可置顶命中。", en: "Setting an alias pins the item and prioritizes it in search."))
                             .font(.caption).foregroundStyle(.secondary)
                         HStack {
                             if entry.alias != nil || entry.snippetGroup != nil {
-                                Button("清除", role: .destructive) {
+                                Button(L10n.text("清除", en: "Clear"), role: .destructive) {
                                     updateSnippet(nil, nil)
                                     editingSnippet = false
                                 }
                             }
                             Spacer()
-                            Button("取消") { editingSnippet = false }
-                            Button("保存") {
+                            Button(L10n.text("取消", en: "Cancel")) { editingSnippet = false }
+                            Button(L10n.text("保存", en: "Save")) {
                                 updateSnippet(draftAlias, draftGroup)
                                 editingSnippet = false
                             }
@@ -300,29 +300,29 @@ struct ClipboardPreview: View {
                 Label(entry.kind.title, systemImage: entry.kind.icon)
                 if entry.kind == .text || entry.kind == .link {
                     Text("·")
-                    Text("\(entry.text?.count ?? 0) 个字符")
+                    Text(L10n.text("\(entry.text?.count ?? 0) 个字符", en: "\(entry.text?.count ?? 0) chars"))
                     if entry.hasRichFormat {
                         Text("·")
-                        Label("富文本", systemImage: "textformat")
+                        Label(L10n.text("富文本", en: "Rich Text"), systemImage: "textformat")
                     }
                     if let text = entry.text, TextTransformer.containsTemplatePlaceholders(text) {
                         Text("·")
-                        Label("动态模板", systemImage: "curlybraces.square")
+                        Label(L10n.text("动态模板", en: "Template"), systemImage: "curlybraces.square")
                             .foregroundStyle(Color.accentColor)
                     }
                     if entry.kind == .text, let text = entry.text, TextTransformer.looksLikeCode(text) {
                         Text("·")
-                        Label("代码片段", systemImage: "chevron.left.forwardslash.chevron.right")
+                        Label(L10n.text("代码片段", en: "Code"), systemImage: "chevron.left.forwardslash.chevron.right")
                     }
                 }
                 if let copiedTag {
                     Text("·")
-                    Label("已复制：\(copiedTag)", systemImage: "checkmark.circle.fill")
+                    Label(L10n.text("已复制：\(copiedTag)", en: "Copied: \(copiedTag)"), systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
                 }
                 Spacer()
                 if entry.kind == .file {
-                    Text("\(entry.fileURLs.count) 个项目")
+                    Text(L10n.text("\(entry.fileURLs.count) 个项目", en: "\(entry.fileURLs.count) items"))
                 } else {
                     Text(ByteCountFormatter.string(fromByteCount: Int64(entry.byteCount), countStyle: .file))
                 }

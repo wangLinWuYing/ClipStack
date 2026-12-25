@@ -89,7 +89,7 @@ struct ClipboardPanelView: View {
                                 .id(selected.id)
                                 .transition(.opacity)
                             } else {
-                                ContentUnavailableView("未选择记录", systemImage: "rectangle.on.rectangle")
+                                ContentUnavailableView(L10n.text("未选择记录", en: "No Selection"), systemImage: "rectangle.on.rectangle")
                             }
                             Divider()
                             footer(selected, count: entries.count)
@@ -136,10 +136,10 @@ struct ClipboardPanelView: View {
     private var pausedBanner: some View {
         HStack(spacing: 8) {
             Image(systemName: "eye.slash.fill").foregroundStyle(.orange)
-            Text("隐身模式已开启 · 暂不记录新复制内容")
+            Text(L10n.text("隐身模式已开启 · 暂不记录新复制内容", en: "Incognito Mode · Clipboard paused"))
                 .font(.system(size: 12, weight: .medium))
             Spacer()
-            Button("恢复监听") { store.resumeMonitoring() }
+            Button(L10n.text("恢复监听", en: "Resume")) { store.resumeMonitoring() }
                 .buttonStyle(.plain)
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.orange)
@@ -152,20 +152,20 @@ struct ClipboardPanelView: View {
     private func batchActionBar(_ entries: [ClipboardEntry]) -> some View {
         let selectedEntries = entries.filter { multiSelectedIDs.contains($0.id) }
         return HStack(spacing: 8) {
-            Text("已选 \(selectedEntries.count) 项")
+            Text(L10n.text("已选 \(selectedEntries.count) 项", en: "\(selectedEntries.count) selected"))
                 .font(.system(size: 12, weight: .semibold))
             Spacer()
             if selectedEntries.count >= 2 {
-                Menu("合并粘贴") {
-                    Button("换行拼接") {
+                Menu(L10n.text("合并粘贴", en: "Merge Paste")) {
+                    Button(L10n.text("换行拼接", en: "Join with Newlines")) {
                         pasteRaw(store.mergeEntries(selectedEntries, separator: "\n"))
                         clearMultiSelection()
                     }
-                    Button("空格拼接") {
+                    Button(L10n.text("空格拼接", en: "Join with Spaces")) {
                         pasteRaw(store.mergeEntries(selectedEntries, separator: " "))
                         clearMultiSelection()
                     }
-                    Button("逗号拼接") {
+                    Button(L10n.text("逗号拼接", en: "Join with Commas")) {
                         pasteRaw(store.mergeEntries(selectedEntries, separator: ", "))
                         clearMultiSelection()
                     }
@@ -175,7 +175,7 @@ struct ClipboardPanelView: View {
                 .font(.system(size: 11, weight: .semibold))
             }
             if !selectedEntries.isEmpty {
-                Button("入粘贴栈") {
+                Button(L10n.text("入粘贴栈", en: "Stack")) {
                     selectedEntries.forEach { store.enqueueToStack($0) }
                     clearMultiSelection()
                 }
@@ -183,7 +183,7 @@ struct ClipboardPanelView: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(tint)
 
-                Button("删除") {
+                Button(L10n.text("删除", en: "Delete")) {
                     store.delete(ids: Set(selectedEntries.map(\.id)))
                     clearMultiSelection()
                 }
@@ -191,7 +191,7 @@ struct ClipboardPanelView: View {
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.red)
             }
-            Button("完成") { clearMultiSelection() }
+            Button(L10n.text("完成", en: "Done")) { clearMultiSelection() }
                 .buttonStyle(.plain)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
@@ -212,26 +212,26 @@ struct ClipboardPanelView: View {
                 Circle()
                     .fill(store.isStackRecording ? Color.red : Color.secondary)
                     .frame(width: 7, height: 7)
-                Text("粘贴栈 \(store.pasteStack.count)")
+                Text(L10n.text("粘贴栈 \(store.pasteStack.count)", en: "Stack \(store.pasteStack.count)"))
                     .font(.system(size: 12, weight: .semibold))
             }
             Button {
                 store.stackModeFIFO.toggle()
             } label: {
-                Text(store.stackModeFIFO ? "先进先出" : "后进先出")
+                Text(store.stackModeFIFO ? L10n.text("先进先出", en: "FIFO") : L10n.text("后进先出", en: "LIFO"))
                     .font(.system(size: 11))
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(.primary.opacity(0.07), in: Capsule())
             }
             .buttonStyle(.plain)
-            .help("切换粘贴栈出栈顺序")
+            .help(L10n.text("切换粘贴栈出栈顺序", en: "Toggle FIFO / LIFO order"))
 
             Spacer(minLength: 0)
 
             Button {
                 store.toggleStackRecording()
             } label: {
-                Text(store.isStackRecording ? "暂停录制" : "继续录制")
+                Text(store.isStackRecording ? L10n.text("暂停录制", en: "Stop") : L10n.text("继续录制", en: "Record"))
                     .font(.system(size: 11, weight: .medium))
             }
             .buttonStyle(.plain)
@@ -241,7 +241,7 @@ struct ClipboardPanelView: View {
                 Button {
                     pasteNextStack()
                 } label: {
-                    Text("粘贴下一条 \(store.stackHotKeyShortcut.displayString)")
+                    Text(L10n.text("粘贴下一条 \(store.stackHotKeyShortcut.displayString)", en: "Paste Next \(store.stackHotKeyShortcut.displayString)"))
                         .font(.system(size: 11, weight: .semibold))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .foregroundStyle(.white)
@@ -256,7 +256,7 @@ struct ClipboardPanelView: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("清空粘贴栈")
+                .help(L10n.text("清空粘贴栈", en: "Clear Paste Stack"))
             }
         }
         .padding(.horizontal, quick ? 20 : 16)
@@ -268,7 +268,7 @@ struct ClipboardPanelView: View {
         VStack(alignment: .leading, spacing: 14) {
             if !quick {
                 HStack(spacing: 10) {
-                    Text("剪贴板历史").font(.system(size: 21, weight: .bold))
+                    Text(L10n.text("剪贴板历史", en: "Clipboard History")).font(.system(size: 21, weight: .bold))
                     Spacer()
                     Button {
                         if multiSelectMode {
@@ -282,7 +282,7 @@ struct ClipboardPanelView: View {
                     }
                     .buttonStyle(.borderless)
                     .font(.system(size: 15))
-                    .help("批量多选（也可按住 ⌘/⇧ 点击）")
+                    .help(L10n.text("批量多选（也可按住 ⌘/⇧ 点击）", en: "Multi-select (or ⌘/⇧ + Click)"))
 
                     Button {
                         if store.isPaused { store.resumeMonitoring() } else { store.pauseMonitoring(minutes: 5) }
@@ -292,7 +292,7 @@ struct ClipboardPanelView: View {
                     }
                     .buttonStyle(.borderless)
                     .font(.system(size: 15))
-                    .help(store.isPaused ? "恢复剪贴板监听" : "隐身模式：暂停监听 5 分钟")
+                    .help(store.isPaused ? L10n.text("恢复剪贴板监听", en: "Resume Monitoring") : L10n.text("隐身模式：暂停监听 5 分钟", en: "Incognito: Pause 5m"))
 
                     Button { store.toggleStackRecording() } label: {
                         Image(systemName: store.isStackRecording ? "square.stack.3d.up.fill" : "square.stack.3d.up")
@@ -300,11 +300,11 @@ struct ClipboardPanelView: View {
                     }
                     .buttonStyle(.borderless)
                     .font(.system(size: 15))
-                    .help(store.isStackRecording ? "停止粘贴栈录制" : "开启粘贴栈录制（连续复制并依次粘贴）")
+                    .help(store.isStackRecording ? L10n.text("停止粘贴栈录制", en: "Stop Paste Stack") : L10n.text("开启粘贴栈录制（连续复制并依次粘贴）", en: "Start Paste Stack Recording"))
 
                     Button(action: openSettings) { Image(systemName: "gearshape") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
-                        .font(.system(size: 16)).help("设置  ⌘,")
+                        .font(.system(size: 16)).help(L10n.text("设置  ⌘,", en: "Settings  ⌘,"))
                 }
             }
             HStack(spacing: quick ? 12 : 8) {
@@ -351,10 +351,10 @@ struct ClipboardPanelView: View {
             }
             if !quick {
                 HStack(spacing: 8) {
-                    Picker("类型", selection: $kind) {
-                        Text("全部").tag(nil as ClipboardEntryKind?)
+                    Picker(L10n.text("类型", en: "Kind"), selection: $kind) {
+                        Text(L10n.text("全部", en: "All")).tag(nil as ClipboardEntryKind?)
                         ForEach(ClipboardEntryKind.allCases) { type in
-                            Text(type == .text ? "文本" : type.title).tag(Optional(type))
+                            Text(type == .text ? L10n.text("文本", en: "Text") : type.title).tag(Optional(type))
                         }
                     }
                     .labelsHidden().pickerStyle(.segmented)
@@ -365,7 +365,7 @@ struct ClipboardPanelView: View {
                             .foregroundStyle(favoritesOnly ? Color.orange : .secondary)
                             .frame(width: 25, height: 23)
                     }
-                    .buttonStyle(.plain).help(favoritesOnly ? "显示全部记录" : "仅看收藏")
+                    .buttonStyle(.plain).help(favoritesOnly ? L10n.text("显示全部记录", en: "Show All") : L10n.text("仅看收藏", en: "Favorites Only"))
                 }
             }
         }
@@ -381,9 +381,9 @@ struct ClipboardPanelView: View {
                 sourceAppFilter = nil
             } label: {
                 if sourceAppFilter == nil {
-                    Label("全部来源应用", systemImage: "checkmark")
+                    Label(L10n.text("全部来源应用", en: "All Apps"), systemImage: "checkmark")
                 } else {
-                    Text("全部来源应用")
+                    Text(L10n.text("全部来源应用", en: "All Apps"))
                 }
             }
             if !apps.isEmpty {
@@ -408,14 +408,14 @@ struct ClipboardPanelView: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help(sourceAppFilter.map { "来源筛选：\($0)" } ?? "按来源应用筛选")
+        .help(sourceAppFilter.map { L10n.text("来源筛选：\($0)", en: "App: \($0)") } ?? L10n.text("按来源应用筛选", en: "Filter by Source App"))
     }
 
     private var quickFilter: some View {
         let apps = store.availableSourceApps()
         return Menu {
-            Picker("类型", selection: $kind) {
-                Text("全部").tag(nil as ClipboardEntryKind?)
+            Picker(L10n.text("类型", en: "Kind"), selection: $kind) {
+                Text(L10n.text("全部", en: "All")).tag(nil as ClipboardEntryKind?)
                 ForEach(ClipboardEntryKind.allCases) { type in
                     Label(type.title, systemImage: type.icon).tag(Optional(type))
                 }
@@ -423,8 +423,8 @@ struct ClipboardPanelView: View {
             .pickerStyle(.inline)
             if !apps.isEmpty {
                 Divider()
-                Menu("来源应用：\(sourceAppFilter ?? "全部")") {
-                    Button("全部来源应用") { sourceAppFilter = nil }
+                Menu(L10n.text("来源应用：\(sourceAppFilter ?? "全部")", en: "App: \(sourceAppFilter ?? "All")")) {
+                    Button(L10n.text("全部来源应用", en: "All Apps")) { sourceAppFilter = nil }
                     Divider()
                     ForEach(apps, id: \.self) { app in
                         Button(app) { sourceAppFilter = app }
@@ -432,12 +432,12 @@ struct ClipboardPanelView: View {
                 }
             }
             Divider()
-            Toggle("仅看收藏", isOn: $favoritesOnly)
+            Toggle(L10n.text("仅看收藏", en: "Favorites Only"), isOn: $favoritesOnly)
         } label: {
             HStack(spacing: 6) {
                 if favoritesOnly { Image(systemName: "star.fill").foregroundStyle(.orange) }
                 if sourceAppFilter != nil { Image(systemName: "app.fill").font(.caption2).foregroundStyle(tint) }
-                Text(kind?.title ?? "全部")
+                Text(kind?.title ?? L10n.text("全部", en: "All"))
                 Image(systemName: "chevron.down").font(.caption2.bold())
             }
             .font(.system(size: 13, weight: .medium))
@@ -451,12 +451,15 @@ struct ClipboardPanelView: View {
     private func results(_ entries: [ClipboardEntry], selected: ClipboardEntry?) -> some View {
         if entries.isEmpty {
             ContentUnavailableView {
-                Label(store.entries.isEmpty ? "还没有记录" : "未找到记录", systemImage: "doc.text.magnifyingglass")
+                Label(
+                    store.entries.isEmpty ? L10n.text("还没有记录", en: "No Clipboard History") : L10n.text("未找到记录", en: "No Matching Items"),
+                    systemImage: "doc.text.magnifyingglass"
+                )
             } description: {
-                Text(store.entries.isEmpty ? "复制的内容会出现在这里" : "试试其他关键词或筛选条件")
+                Text(store.entries.isEmpty ? L10n.text("复制的内容会出现在这里", en: "Copied items will appear here") : L10n.text("试试其他关键词或筛选条件", en: "Try a different keyword or filter"))
             } actions: {
                 if !store.entries.isEmpty {
-                    Button("查看全部") { search = ""; kind = nil; favoritesOnly = false; sourceAppFilter = nil }
+                    Button(L10n.text("查看全部", en: "Show All")) { search = ""; kind = nil; favoritesOnly = false; sourceAppFilter = nil }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -513,24 +516,24 @@ struct ClipboardPanelView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { selectedID = entry.id }
             .contextMenu {
-                Button("复制") { copy(entry) }
-                Button("粘贴") { paste(entry, false) }
-                Button("纯文本粘贴（⇧↩）") { paste(entry, true) }
+                Button(L10n.text("复制", en: "Copy")) { copy(entry) }
+                Button(L10n.text("粘贴", en: "Paste")) { paste(entry, false) }
+                Button(L10n.text("纯文本粘贴（⇧↩）", en: "Paste Plain Text (⇧↩)")) { paste(entry, true) }
                 if let url = entry.url {
-                    Button("在浏览器中打开") { NSWorkspace.shared.open(url) }
+                    Button(L10n.text("在浏览器中打开", en: "Open in Browser")) { NSWorkspace.shared.open(url) }
                 }
                 if QuickLookCoordinator.shared.canPreview(entry, storage: store.storage) {
-                    Button("快速预览（Space）") {
+                    Button(L10n.text("快速预览（Space）", en: "Quick Look (Space)")) {
                         QuickLookCoordinator.shared.togglePreview(for: entry, storage: store.storage)
                     }
                 }
                 if entry.kind == .image {
-                    Button(entry.ocrText == nil ? "识别图片文字（OCR）" : "重新识别图片文字") {
+                    Button(entry.ocrText == nil ? L10n.text("识别图片文字（OCR）", en: "Recognize Text (OCR)") : L10n.text("重新识别图片文字", en: "Re-run OCR")) {
                         store.runOCR(for: entry)
                     }
                 }
                 if (entry.kind == .text || entry.kind == .link), let text = entry.text, !text.isEmpty {
-                    Menu("文本转换并复制") {
+                    Menu(L10n.text("文本转换并复制", en: "Transform & Copy")) {
                         ForEach(TextTransformer.availableActions(for: text)) { action in
                             Button(action.title) {
                                 if let transformed = TextTransformer.apply(action, to: text) {
@@ -542,9 +545,9 @@ struct ClipboardPanelView: View {
                     }
                 }
                 Divider()
-                Button("加入粘贴栈") { store.enqueueToStack(entry) }
-                Button(entry.isFavorite ? "取消收藏" : "收藏") { store.toggleFavorite(entry) }
-                Button("删除", role: .destructive) { store.delete(entry) }
+                Button(L10n.text("加入粘贴栈", en: "Add to Paste Stack")) { store.enqueueToStack(entry) }
+                Button(entry.isFavorite ? L10n.text("取消收藏", en: "Unfavorite") : L10n.text("收藏", en: "Favorite")) { store.toggleFavorite(entry) }
+                Button(L10n.text("删除", en: "Delete"), role: .destructive) { store.delete(entry) }
             }
     }
 
@@ -578,16 +581,16 @@ struct ClipboardPanelView: View {
 
     private func libraryStatus(_ count: Int) -> some View {
         HStack(spacing: 6) {
-            Text("\(count) 条记录")
+            Text(L10n.text("\(count) 条记录", en: "\(count) items"))
             Spacer()
             Button(action: openQuick) {
                 HStack(spacing: 6) {
-                    Text("快速粘贴")
+                    Text(L10n.text("快速粘贴", en: "Quick Paste"))
                     KeyCap(label: store.hotKeyShortcut.displayString)
                 }
             }
             .buttonStyle(.plain)
-            .help("打开快速粘贴面板")
+            .help(L10n.text("打开快速粘贴面板", en: "Open Quick Paste Panel"))
         }
         .font(.system(size: 12))
         .foregroundStyle(.secondary)
@@ -604,17 +607,17 @@ struct ClipboardPanelView: View {
         HStack(spacing: 12) {
             if quick {
                 Button(action: openLibrary) {
-                    Label("管理历史", systemImage: "sidebar.left")
+                    Label(L10n.text("管理历史", en: "Library"), systemImage: "sidebar.left")
                 }
-                .help("打开双栏管理窗口")
-                Text("\(count) 条").foregroundStyle(.secondary).font(.caption)
+                .help(L10n.text("打开双栏管理窗口", en: "Open Dual-Pane Library"))
+                Text(L10n.text("\(count) 条", en: "\(count)")).foregroundStyle(.secondary).font(.caption)
             }
             if !canPaste {
                 Button(action: openSettings) {
-                    Label("启用自动粘贴", systemImage: "lock.open")
+                    Label(L10n.text("启用自动粘贴", en: "Enable Auto-Paste"), systemImage: "lock.open")
                         .font(.system(size: 12)).foregroundStyle(tint)
                 }
-                .help("尚未开启辅助功能权限，粘贴时将仅复制到剪贴板")
+                .help(L10n.text("尚未开启辅助功能权限，粘贴时将仅复制到剪贴板", en: "Grant Accessibility permission for automatic pasting"))
             }
             Spacer(minLength: 0)
             if let entry = selected {
@@ -623,22 +626,24 @@ struct ClipboardPanelView: View {
                         Image(systemName: entry.isFavorite ? "star.fill" : "star")
                             .foregroundStyle(entry.isFavorite ? Color.orange : .secondary)
                     }
-                    .help(entry.isFavorite ? "取消收藏" : "收藏")
+                    .help(entry.isFavorite ? L10n.text("取消收藏", en: "Unfavorite") : L10n.text("收藏", en: "Favorite"))
                 }
                 Button { copy(entry) } label: {
-                    Label(copiedID == entry.id ? "已复制" : "复制",
-                          systemImage: copiedID == entry.id ? "checkmark" : "doc.on.doc")
+                    Label(
+                        copiedID == entry.id ? L10n.text("已复制", en: "Copied") : L10n.text("复制", en: "Copy"),
+                        systemImage: copiedID == entry.id ? "checkmark" : "doc.on.doc"
+                    )
                 }
                 Button { paste(entry, false) } label: {
                     HStack(spacing: 7) {
-                        Text(canPaste ? "粘贴" : "复制并返回")
+                        Text(canPaste ? L10n.text("粘贴", en: "Paste") : L10n.text("复制并返回", en: "Copy & Return"))
                         Image(systemName: "return").font(.caption.bold())
                     }
                     .font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 14).frame(height: 31)
                     .foregroundStyle(.white).background(tint.gradient, in: Capsule())
                 }
-                .help(canPaste ? "粘贴到上一个应用（⇧↩ 纯文本粘贴）" : "复制并返回上一个应用，按 ⌘V 粘贴")
+                .help(canPaste ? L10n.text("粘贴到上一个应用（⇧↩ 纯文本粘贴）", en: "Paste into previous app (⇧↩ for plain text)") : L10n.text("复制并返回上一个应用，按 ⌘V 粘贴", en: "Copy and return to previous app, press ⌘V"))
             }
         }
         .buttonStyle(.plain)

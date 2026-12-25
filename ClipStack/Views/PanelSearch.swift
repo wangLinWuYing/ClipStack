@@ -17,7 +17,7 @@ struct PanelSearch: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSTextField {
         let field = NSTextField(string: text)
-        field.placeholderString = "搜索剪贴板"
+        field.placeholderString = L10n.text("搜索剪贴板", en: "Search clipboard")
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -31,6 +31,7 @@ struct PanelSearch: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.owner = self
+        field.placeholderString = L10n.text("搜索剪贴板", en: "Search clipboard")
         if field.stringValue != text, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
             field.stringValue = text
         }

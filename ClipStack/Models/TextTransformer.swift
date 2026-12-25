@@ -17,16 +17,16 @@ enum TextTransformAction: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .trimWhitespace: return "去除首尾空白"
-        case .singleLine: return "合并为单行"
-        case .uppercase: return "转为大写"
-        case .lowercase: return "转为小写"
-        case .prettyJSON: return "JSON 格式化"
-        case .minifyJSON: return "JSON 压缩"
-        case .urlEncode: return "URL 编码"
-        case .urlDecode: return "URL 解码"
-        case .base64Encode: return "Base64 编码"
-        case .base64Decode: return "Base64 解码"
+        case .trimWhitespace: return L10n.text("去除首尾空白", en: "Trim Whitespace")
+        case .singleLine: return L10n.text("合并为单行", en: "Join Single Line")
+        case .uppercase: return L10n.text("转为大写", en: "UPPERCASE")
+        case .lowercase: return L10n.text("转为小写", en: "lowercase")
+        case .prettyJSON: return L10n.text("JSON 格式化", en: "Pretty JSON")
+        case .minifyJSON: return L10n.text("JSON 压缩", en: "Minify JSON")
+        case .urlEncode: return L10n.text("URL 编码", en: "URL Encode")
+        case .urlDecode: return L10n.text("URL 解码", en: "URL Decode")
+        case .base64Encode: return L10n.text("Base64 编码", en: "Base64 Encode")
+        case .base64Decode: return L10n.text("Base64 解码", en: "Base64 Decode")
         }
     }
 

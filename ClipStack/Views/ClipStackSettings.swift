@@ -27,81 +27,87 @@ struct ClipStackSettings: View {
                     }
                 }
 
+                Picker(L10n.text("快速面板位置", en: "Quick Panel Position"), selection: $store.quickPanelPosition) {
+                    ForEach(QuickPanelPosition.allCases) { pos in
+                        Text(pos.title).tag(pos)
+                    }
+                }
+
                 Toggle(isOn: Binding(
                     get: { launchAtLogin },
                     set: { setLaunchAtLogin($0) }
                 )) {
-                    Label("开机自动启动", systemImage: "power")
+                    Label(L10n.text("开机自动启动", en: "Launch at Login"), systemImage: "power")
                     if let launchError {
                         Text(launchError).foregroundStyle(.orange)
                     } else {
-                        Text("登录 macOS 时自动在菜单栏启动 ClipStack。")
+                        Text(L10n.text("登录 macOS 时自动在菜单栏启动 ClipStack。", en: "Start ClipStack in the menu bar when you log in."))
                     }
                 }
 
                 Toggle(isOn: $store.enableImageOCR) {
-                    Label("自动识别截图文字（离线 OCR）", systemImage: "text.viewfinder")
-                    Text("使用系统 Vision 框架本地提取图片文字，支持直接搜索截图内容。")
+                    Label(L10n.text("自动识别截图文字（离线 OCR）", en: "Offline Screenshot OCR"), systemImage: "text.viewfinder")
+                    Text(L10n.text("使用系统 Vision 框架本地提取图片文字，支持直接搜索截图内容。", en: "Extract text and QR codes from images locally via Apple Vision."))
                 }
             }
 
-            Section("自动粘贴") {
+            Section(L10n.text("自动粘贴", en: "Auto-Paste")) {
                 LabeledContent {
                     if trusted {
-                        Label("已开启", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        Label(L10n.text("已开启", en: "Enabled"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     } else {
-                        Button("请求权限…") { store.requestAccessibilityPermission() }
+                        Button(L10n.text("请求权限…", en: "Grant Permission…")) { store.requestAccessibilityPermission() }
                     }
                 } label: {
-                    Label("辅助功能权限", systemImage: "accessibility")
-                    Text("未授权时仍可复制，返回原应用后按 ⌘V 粘贴。")
+                    Label(L10n.text("辅助功能权限", en: "Accessibility Permission"), systemImage: "accessibility")
+                    Text(L10n.text("未授权时仍可复制，返回原应用后按 ⌘V 粘贴。", en: "Without permission, ClipStack copies and returns so you can press ⌘V."))
                 }
             }
 
-            Section("键盘快捷键") {
+            Section(L10n.text("键盘快捷键", en: "Keyboard Shortcuts")) {
                 LabeledContent {
                     HStack(spacing: 8) {
                         ShortcutRecorderButton(shortcut: $store.hotKeyShortcut)
                         if store.hotKeyShortcut != .default {
-                            Button("恢复默认") { store.resetHotKey() }
+                            Button(L10n.text("恢复默认", en: "Reset")) { store.resetHotKey() }
                                 .buttonStyle(.link)
                                 .font(.callout)
                         }
                     }
                 } label: {
-                    Text("显示或隐藏快速面板")
+                    Text(L10n.text("显示或隐藏快速面板", en: "Toggle Quick Panel"))
                     if !store.hotKeyRegistered {
-                        Text("全局注册失败，请尝试其他组合键").foregroundStyle(.orange)
+                        Text(L10n.text("全局注册失败，请尝试其他组合键", en: "Global registration failed; try another shortcut")).foregroundStyle(.orange)
                     }
                 }
                 LabeledContent {
                     HStack(spacing: 8) {
                         ShortcutRecorderButton(shortcut: $store.stackHotKeyShortcut)
                         if store.stackHotKeyShortcut != .defaultPasteStack {
-                            Button("恢复默认") { store.resetStackHotKey() }
+                            Button(L10n.text("恢复默认", en: "Reset")) { store.resetStackHotKey() }
                                 .buttonStyle(.link)
                                 .font(.callout)
                         }
                     }
                 } label: {
-                    Text("粘贴栈依次出栈（全局）")
+                    Text(L10n.text("粘贴栈依次出栈（全局）", en: "Paste Next from Stack (Global)"))
                     if !store.stackHotKeyRegistered {
-                        Text("全局注册失败，请尝试其他组合键").foregroundStyle(.orange)
+                        Text(L10n.text("全局注册失败，请尝试其他组合键", en: "Global registration failed; try another shortcut")).foregroundStyle(.orange)
                     }
                 }
-                LabeledContent("搜索", value: "⌘ F")
-                LabeledContent("选择记录", value: "↑  ↓")
-                LabeledContent("粘贴选中项", value: "↩")
-                LabeledContent("纯文本粘贴选中项", value: "⇧ ↩")
-                LabeledContent("快速粘贴（未编辑搜索框时）", value: "1 – 9")
-                LabeledContent("快速预览图片/文件（历史窗口）", value: "Space")
-                LabeledContent("关闭窗口", value: "Esc")
+                LabeledContent(L10n.text("搜索", en: "Search"), value: "⌘ F")
+                LabeledContent(L10n.text("选择记录", en: "Select Item"), value: "↑  ↓")
+                LabeledContent(L10n.text("粘贴选中项", en: "Paste Selected"), value: "↩")
+                LabeledContent(L10n.text("纯文本粘贴选中项", en: "Paste Plain Text"), value: "⇧ ↩")
+                LabeledContent(L10n.text("快速粘贴（未编辑搜索框时）", en: "Quick Paste (when not typing)"), value: "1 – 9")
+                LabeledContent(L10n.text("快速预览图片/文件（历史窗口）", en: "Quick Look Image/File"), value: "Space")
+                LabeledContent(L10n.text("关闭窗口", en: "Close Window"), value: "Esc")
             }
 
-            Section("隐私保护") {
+            Section(L10n.text("隐私保护", en: "Privacy")) {
                 Toggle(isOn: $store.ignoreSensitivePasteboard) {
-                    Label("忽略密码管理器与敏感内容", systemImage: "lock.shield")
-                    Text("自动跳过标记为 Concealed / Transient 的剪贴板内容。")
+                    Label(L10n.text("忽略密码管理器与敏感内容", en: "Ignore Password Managers"), systemImage: "lock.shield")
+                    Text(L10n.text("自动跳过标记为 Concealed / Transient 的剪贴板内容。", en: "Automatically skips Concealed and Transient pasteboard types."))
                 }
 
                 VStack(alignment: .leading, spacing: 10) {
@@ -227,17 +233,17 @@ struct ClipStackSettings: View {
             }
 
             Section(L10n.text("关于与更新", en: "About & Updates")) {
-                LabeledContent("当前版本", value: "v\(UpdateChecker.currentAppVersion)")
+                LabeledContent(L10n.text("当前版本", en: "Current Version"), value: "v\(UpdateChecker.currentAppVersion)")
                 HStack {
                     updateStatusView
                     Spacer()
                     if case .updateAvailable(let info) = updateResult {
-                        Button("前往下载 v\(info.version)") {
+                        Button(L10n.text("前往下载 v\(info.version)", en: "Download v\(info.version)")) {
                             NSWorkspace.shared.open(info.htmlURL)
                         }
                         .buttonStyle(.borderedProminent)
                     }
-                    Button(checkingUpdate ? "检查中…" : "检查更新") {
+                    Button(checkingUpdate ? L10n.text("检查中…", en: "Checking…") : L10n.text("检查更新", en: "Check for Updates")) {
                         checkForUpdates()
                     }
                     .disabled(checkingUpdate)

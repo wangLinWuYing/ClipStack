@@ -105,9 +105,15 @@ final class ClipboardDatabase {
     }
 
     func delete(id: UUID) {
-        guard db != nil else { return }
+        delete(ids: [id])
+    }
+
+    func delete(ids: [UUID]) {
+        guard db != nil, !ids.isEmpty else { return }
         exec("BEGIN IMMEDIATE TRANSACTION;")
-        deleteRow(id: id)
+        for id in ids {
+            deleteRow(id: id)
+        }
         exec("COMMIT;")
     }
 

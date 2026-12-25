@@ -75,8 +75,13 @@ final class ClipboardPanelController: NSObject {
             let frame = screen.visibleFrame
             let width = min(frame.width - 24, 660)
             let height = min(frame.height - 24, 424)
-            panel.setFrame(NSRect(x: frame.midX - width / 2, y: frame.midY - height / 2,
-                                  width: width, height: height).integral, display: false)
+            let rect = Self.quickPanelFrame(
+                position: store.quickPanelPosition,
+                mouseLocation: NSEvent.mouseLocation,
+                visibleFrame: frame,
+                size: NSSize(width: width, height: height)
+            )
+            panel.setFrame(rect, display: false)
         }
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(nil)
@@ -88,10 +93,34 @@ final class ClipboardPanelController: NSObject {
         panel?.orderOut(nil)
     }
 
+    static func quickPanelFrame(
+        position: QuickPanelPosition,
+        mouseLocation: NSPoint,
+        visibleFrame: NSRect,
+        size: NSSize
+    ) -> NSRect {
+        switch position {
+        case .center:
+            return NSRect(
+                x: visibleFrame.midX - size.width / 2,
+                y: visibleFrame.midY - size.height / 2,
+                width: size.width,
+                height: size.height
+            ).integral
+        case .nearMouse:
+            let margin: CGFloat = 16
+            let rawX = mouseLocation.x - size.width / 2
+            let rawY = mouseLocation.y - size.height - 18
+            let clampedX = min(max(visibleFrame.minX + margin, rawX), visibleFrame.maxX - size.width - margin)
+            let clampedY = min(max(visibleFrame.minY + margin, rawY), visibleFrame.maxY - size.height - margin)
+            return NSRect(x: clampedX, y: clampedY, width: size.width, height: size.height).integral
+        }
+    }
+
     func pasteNextFromStack() {
         let destination = previousApp
         dismissQuick()
-        store.pasteNextFromStack(into: destination)
+        pasteStackWithHUD(into: destination)
     }
 
     func pasteNextFromStackGlobally() {
@@ -100,7 +129,27 @@ final class ClipboardPanelController: NSObject {
             ? previousApp
             : NSWorkspace.shared.frontmostApplication
         dismissQuick()
-        store.pasteNextFromStack(into: destination)
+        pasteStackWithHUD(into: destination)
+    }
+
+    private func pasteStackWithHUD(into destination: NSRunningApplication?) {
+        guard let next = store.popNextFromStack() else {
+            HUDPanelController.shared.show(
+                icon: "square.stack.3d.up.slash",
+                title: L10n.text("粘贴栈为空", en: "Paste Stack is Empty"),
+                subtitle: L10n.text("开启录制或右键条目加入粘贴栈", en: "Enable recording or add items to stack"),
+                tint: .secondary
+            )
+            return
+        }
+        store.paste(next, into: destination)
+        let remaining = store.pasteStack.count
+        let nextPreview = store.stackModeFIFO ? store.pasteStack.first?.preview : store.pasteStack.last?.preview
+        let title = remaining > 0
+            ? L10n.text("已粘贴 · 粘贴栈剩余 \(remaining) 条", en: "Pasted · \(remaining) left in Stack")
+            : L10n.text("已粘贴最后一条 · 粘贴栈已清空", en: "Pasted Last Item · Stack Empty")
+        let sub = nextPreview.map { L10n.text("下一条：\($0)", en: "Next: \($0)") }
+        HUDPanelController.shared.show(icon: "square.stack.3d.up.fill", title: title, subtitle: sub, tint: .indigo)
     }
 
     private func browser(quick: Bool) -> ClipboardPanelView {
