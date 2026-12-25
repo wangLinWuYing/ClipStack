@@ -27,6 +27,24 @@ struct ClipStackSettings: View {
                     }
                 }
 
+                Picker(L10n.text("外观主题", en: "Appearance"), selection: $store.themeMode) {
+                    ForEach(AppThemeMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+
+                Picker(L10n.text("强调色", en: "Accent Color"), selection: $store.accentPalette) {
+                    ForEach(AppAccentPalette.allCases) { palette in
+                        Text(palette.title).tag(palette)
+                    }
+                }
+
+                Picker(L10n.text("列表密度", en: "List Density"), selection: $store.listDensity) {
+                    ForEach(ListDensity.allCases) { density in
+                        Text(density.title).tag(density)
+                    }
+                }
+
                 Picker(L10n.text("快速面板位置", en: "Quick Panel Position"), selection: $store.quickPanelPosition) {
                     ForEach(QuickPanelPosition.allCases) { pos in
                         Text(pos.title).tag(pos)
@@ -106,6 +124,7 @@ struct ClipStackSettings: View {
                 LabeledContent(L10n.text("纯文本粘贴选中项", en: "Paste Plain Text"), value: "⇧ ↩")
                 LabeledContent(L10n.text("快速粘贴（未编辑搜索框时）", en: "Quick Paste (when not typing)"), value: "1 – 9")
                 LabeledContent(L10n.text("快速预览图片/文件（历史窗口）", en: "Quick Look Image/File"), value: "Space")
+                LabeledContent(L10n.text("快速面板预览抽屉", en: "Quick Panel Preview Drawer"), value: "Tab")
                 LabeledContent(L10n.text("收藏 / 取消收藏选中项", en: "Toggle Favorite"), value: "⌘ D")
                 LabeledContent(L10n.text("删除选中项（未编辑搜索框时）", en: "Delete Selected Item"), value: "⌘ ⌫")
                 LabeledContent(L10n.text("切换自定义分组标签栏", en: "Switch Pinboard Groups"), value: "⌘ 1 – 5")

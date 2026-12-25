@@ -130,6 +130,22 @@ final class ClipboardStore: ObservableObject {
             defaults.set(enableSoundFeedback, forKey: Self.enableSoundFeedbackKey)
         }
     }
+    @Published var themeMode: AppThemeMode {
+        didSet {
+            defaults.set(themeMode.rawValue, forKey: Self.themeModeKey)
+            themeMode.apply()
+        }
+    }
+    @Published var accentPalette: AppAccentPalette {
+        didSet {
+            defaults.set(accentPalette.rawValue, forKey: Self.accentPaletteKey)
+        }
+    }
+    @Published var listDensity: ListDensity {
+        didSet {
+            defaults.set(listDensity.rawValue, forKey: Self.listDensityKey)
+        }
+    }
     @Published var ignoreSensitivePasteboard: Bool {
         didSet {
             defaults.set(ignoreSensitivePasteboard, forKey: Self.ignoreSensitiveKey)
@@ -187,6 +203,9 @@ final class ClipboardStore: ObservableObject {
     private static let maxImageDimensionKey = "clipstack.maxImageDimension.v1"
     private static let compressLargeImagesKey = "clipstack.compressLargeImages.v1"
     private static let enableSoundFeedbackKey = "clipstack.enableSoundFeedback.v1"
+    private static let themeModeKey = "clipstack.themeMode.v1"
+    private static let accentPaletteKey = "clipstack.accentPalette.v1"
+    private static let listDensityKey = "clipstack.listDensity.v1"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -256,6 +275,9 @@ final class ClipboardStore: ObservableObject {
         self.compressLargeImages = defaults.object(forKey: Self.compressLargeImagesKey) != nil
             ? defaults.bool(forKey: Self.compressLargeImagesKey) : true
         self.enableSoundFeedback = defaults.bool(forKey: Self.enableSoundFeedbackKey)
+        self.themeMode = defaults.string(forKey: Self.themeModeKey).flatMap(AppThemeMode.init(rawValue:)) ?? .system
+        self.accentPalette = defaults.string(forKey: Self.accentPaletteKey).flatMap(AppAccentPalette.init(rawValue:)) ?? .classic
+        self.listDensity = defaults.string(forKey: Self.listDensityKey).flatMap(ListDensity.init(rawValue:)) ?? .comfortable
 
         if defaults.object(forKey: Self.ignoreSensitiveKey) != nil {
             self.ignoreSensitivePasteboard = defaults.bool(forKey: Self.ignoreSensitiveKey)

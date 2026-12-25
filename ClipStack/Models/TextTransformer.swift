@@ -140,6 +140,18 @@ enum TextTransformer {
         return hits >= 2 || formatJSON(trimmed, pretty: true) != nil
     }
 
+    static func looksLikeMarkdown(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 12 else { return false }
+        var score = 0
+        if trimmed.range(of: #"(?m)^#{1,6}\s+\S"#, options: .regularExpression) != nil { score += 2 }
+        if trimmed.range(of: #"\*\*[^*\n]+\*\*"#, options: .regularExpression) != nil { score += 1 }
+        if trimmed.range(of: #"\[[^\]\n]+\]\(https?://[^\)\s]+\)"#, options: .regularExpression) != nil { score += 2 }
+        if trimmed.range(of: #"(?m)^[-*+]\s+\S"#, options: .regularExpression) != nil { score += 1 }
+        if trimmed.range(of: #"`[^`\n]+`"#, options: .regularExpression) != nil { score += 1 }
+        return score >= 2
+    }
+
     static func colorFormats(for hex: String) -> [ColorFormatItem] {
         guard let nsColor = NSColor(hexString: hex)?.usingColorSpace(.sRGB) else {
             return [ColorFormatItem(id: "hex", label: "HEX", value: hex)]

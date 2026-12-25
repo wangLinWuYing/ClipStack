@@ -15,6 +15,7 @@ struct PanelSearch: NSViewRepresentable {
     var deleteSelected: (() -> Void)? = nil
     var toggleFavoriteSelected: (() -> Void)? = nil
     var selectBoard: ((Int) -> Void)? = nil
+    var toggleQuickPreview: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -112,6 +113,12 @@ struct PanelSearch: NSViewRepresentable {
                 case kVK_Space where !owner.quick && editor == nil:
                     if let quickLook = owner.quickLook {
                         quickLook()
+                        return true
+                    }
+                    return false
+                case kVK_Tab where owner.quick:
+                    if let togglePreview = owner.toggleQuickPreview {
+                        togglePreview()
                         return true
                     }
                     return false

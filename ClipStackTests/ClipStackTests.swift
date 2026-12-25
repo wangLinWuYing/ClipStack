@@ -507,4 +507,24 @@ final class ClipStackTests: XCTestCase {
         let workOnly = store.results(search: "", kind: nil, favoritesOnly: false, group: "工作")
         XCTAssertEqual(workOnly.map(\.id), [e3.id])
     }
+
+    // MARK: - v1.4.0: Text Diff Engine, Markdown Detection & Appearance
+
+    func testTextDiffEngineAndMarkdownDetection() {
+        let oldText = "line 1\nline 2\nline 3"
+        let newText = "line 1\nline 2 modified\nline 3\nline 4"
+        let diff = TextDiffEngine.diff(old: oldText, new: newText)
+
+        XCTAssertEqual(diff.removedCount, 1)
+        XCTAssertEqual(diff.addedCount, 2)
+        XCTAssertTrue(diff.unifiedText.contains("- line 2"))
+        XCTAssertTrue(diff.unifiedText.contains("+ line 2 modified"))
+        XCTAssertTrue(diff.unifiedText.contains("+ line 4"))
+
+        XCTAssertTrue(TextTransformer.looksLikeMarkdown("# Release Notes\n- **Diff** preview\n- [GitHub](https://github.com)"))
+        XCTAssertFalse(TextTransformer.looksLikeMarkdown("plain short text"))
+
+        XCTAssertEqual(ListDensity.compact.rowHeight(quick: false), 35)
+        XCTAssertEqual(ListDensity.comfortable.rowHeight(quick: false), 43)
+    }
 }

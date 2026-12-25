@@ -153,6 +153,19 @@ final class ClipboardPanelController: NSObject {
         HUDPanelController.shared.show(icon: "square.stack.3d.up.fill", title: title, subtitle: sub, tint: .indigo)
     }
 
+    private func resizeQuickPanel(expanded: Bool) {
+        guard let panel = quick else { return }
+        let targetWidth: CGFloat = expanded ? 940 : 660
+        let screen = panel.screen ?? NSScreen.main
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let width = min(visible.width - 24, targetWidth)
+        let current = panel.frame
+        let rawX = current.midX - width / 2
+        let clampedX = min(max(visible.minX + 12, rawX), visible.maxX - width - 12)
+        let newFrame = NSRect(x: clampedX, y: current.origin.y, width: width, height: current.height).integral
+        panel.setFrame(newFrame, display: true, animate: true)
+    }
+
     private func browser(quick: Bool) -> ClipboardPanelView {
         ClipboardPanelView(store: store, quick: quick, close: { [weak self] in
             if quick { self?.dismissQuick() } else { self?.library.close() }
@@ -177,6 +190,8 @@ final class ClipboardPanelController: NSObject {
             let destination = self.previousApp
             if quick { self.dismissQuick() } else { self.library.orderOut(nil) }
             self.store.pasteNextFromStack(into: destination)
+        }, onQuickPreviewToggle: { [weak self] expanded in
+            if quick { self?.resizeQuickPanel(expanded: expanded) }
         })
     }
 

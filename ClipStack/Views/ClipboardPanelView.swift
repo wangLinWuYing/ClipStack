@@ -11,6 +11,7 @@ struct ClipboardPanelView: View {
     let paste: (ClipboardEntry, Bool) -> Void
     let pasteRaw: (String) -> Void
     let pasteNextStack: () -> Void
+    var onQuickPreviewToggle: ((Bool) -> Void)? = nil
 
     @State private var search = ""
     @State private var editing = false
@@ -21,11 +22,13 @@ struct ClipboardPanelView: View {
     @State private var selectedID: UUID?
     @State private var multiSelectedIDs: Set<UUID> = []
     @State private var multiSelectMode = false
+    @State private var diffPair: (ClipboardEntry, ClipboardEntry)?
+    @State private var showQuickPreview = false
     @State private var copiedID: UUID?
     @State private var canPaste = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var tint: Color { quick ? .indigo : .blue }
+    private var tint: Color { store.accentPalette.tintColor(quick: quick) }
 
     var body: some View {
         let entries = store.results(
@@ -40,19 +43,30 @@ struct ClipboardPanelView: View {
 
         VStack(spacing: 0) {
             if quick {
-                header(entries, index: index)
-                if store.isPaused {
-                    Divider()
-                    pausedBanner
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        header(entries, index: index)
+                        if store.isPaused {
+                            Divider()
+                            pausedBanner
+                        }
+                        if store.isStackRecording || !store.pasteStack.isEmpty {
+                            Divider()
+                            pasteStackBar
+                        }
+                        Divider()
+                        results(entries, selected: selected)
+                        Divider()
+                        footer(selected, count: entries.count)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if showQuickPreview, let selected {
+                        Divider()
+                        QuickMiniPreview(entry: selected)
+                            .frame(width: 280)
+                            .background(Color(nsColor: .textBackgroundColor).opacity(0.65))
+                    }
                 }
-                if store.isStackRecording || !store.pasteStack.isEmpty {
-                    Divider()
-                    pasteStackBar
-                }
-                Divider()
-                results(entries, selected: selected)
-                Divider()
-                footer(selected, count: entries.count)
             } else {
                 GeometryReader { geometry in
                     HStack(spacing: 0) {
@@ -78,7 +92,14 @@ struct ClipboardPanelView: View {
                         .background(.regularMaterial)
                         Divider()
                         VStack(spacing: 0) {
-                            if let selected {
+                            if let pair = diffPair {
+                                DiffPreviewView(
+                                    first: pair.0,
+                                    second: pair.1,
+                                    onCopyDiff: { diffText in store.copyRawString(diffText) },
+                                    onClose: { diffPair = nil }
+                                )
+                            } else if let selected {
                                 ClipboardPreview(
                                     entry: selected,
                                     favorite: { store.toggleFavorite(selected) },
@@ -163,6 +184,14 @@ struct ClipboardPanelView: View {
             Text(L10n.text("已选 \(selectedEntries.count) 项", en: "\(selectedEntries.count) selected"))
                 .font(.system(size: 12, weight: .semibold))
             Spacer()
+            if selectedEntries.count == 2 {
+                Button(L10n.text("对比差异", en: "Diff")) {
+                    diffPair = (selectedEntries[1], selectedEntries[0])
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.purple)
+            }
             if selectedEntries.count >= 2 {
                 Menu(L10n.text("合并粘贴", en: "Merge Paste")) {
                     Button(L10n.text("换行拼接", en: "Join with Newlines")) {
@@ -212,6 +241,7 @@ struct ClipboardPanelView: View {
     private func clearMultiSelection() {
         multiSelectMode = false
         multiSelectedIDs.removeAll()
+        diffPair = nil
     }
 
     private var pasteStackBar: some View {
@@ -352,6 +382,9 @@ struct ClipboardPanelView: View {
                             selectedGroup = groups[gIdx]
                         }
                     }
+                }, toggleQuickPreview: {
+                    showQuickPreview.toggle()
+                    onQuickPreviewToggle?(showQuickPreview)
                 })
                 .frame(minWidth: 80, maxWidth: .infinity)
                 .frame(height: quick ? 27 : 21)
@@ -362,6 +395,16 @@ struct ClipboardPanelView: View {
                     KeyCap(label: "⌘ F")
                 }
                 if quick {
+                    Button {
+                        showQuickPreview.toggle()
+                        onQuickPreviewToggle?(showQuickPreview)
+                    } label: {
+                        Image(systemName: showQuickPreview ? "sidebar.right" : "sidebar.trailing")
+                            .foregroundStyle(showQuickPreview ? tint : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.text("展开 / 收起预览抽屉（Tab）", en: "Toggle Preview Drawer (Tab)"))
+
                     Button { store.toggleStackRecording() } label: {
                         Image(systemName: store.isStackRecording ? "square.stack.3d.up.fill" : "square.stack.3d.up")
                             .foregroundStyle(store.isStackRecording ? tint : .secondary)
@@ -590,6 +633,7 @@ struct ClipboardPanelView: View {
         return HistoryRow(entry: entry, quick: quick, selected: selected?.id == entry.id || isMultiChecked,
                           multiSelect: !quick && (multiSelectMode || multiSelectedIDs.count > 1),
                           checked: isMultiChecked,
+                          density: store.listDensity,
                           number: index < 9 ? index + 1 : nil, tint: tint)
             .id(entry.id)
             .onDrag { entry.itemProvider(storage: store.storage) }
@@ -659,6 +703,7 @@ struct ClipboardPanelView: View {
             selectedID = entry.id
         } else {
             multiSelectedIDs.removeAll()
+            diffPair = nil
             selectedID = entry.id
         }
     }
@@ -744,6 +789,7 @@ private struct HistoryRow: View {
     let selected: Bool
     var multiSelect: Bool = false
     var checked: Bool = false
+    var density: ListDensity = .comfortable
     let number: Int?
     let tint: Color
     @State private var hovered = false
@@ -756,7 +802,7 @@ private struct HistoryRow: View {
                     .foregroundStyle(checked ? tint : .secondary)
                     .font(.system(size: 15))
             }
-            EntryIcon(entry: entry, size: quick ? 29 : 32)
+            EntryIcon(entry: entry, size: density.iconSize(quick: quick))
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if let alias = entry.alias, !alias.isEmpty {
@@ -793,7 +839,7 @@ private struct HistoryRow: View {
                 .opacity(number == nil ? 0 : 1)
         }
         .padding(.horizontal, 12)
-        .frame(height: quick ? 47 : 43)
+        .frame(height: density.rowHeight(quick: quick))
         .background {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(selected ? tint.opacity(0.14) : Color.primary.opacity(hovered ? 0.055 : 0))

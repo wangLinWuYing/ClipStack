@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct EntryIcon: View {
     let entry: ClipboardEntry
@@ -72,6 +73,8 @@ struct ClipboardPreview: View {
     @State private var editingText = false
     @State private var draftText = ""
     @State private var showingQRCode = false
+    @State private var renderMarkdown = false
+    @State private var zoomActualImage = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -364,6 +367,8 @@ struct ClipboardPreview: View {
                     jwtContent(text: text, info: jwt)
                 } else if TextTransformer.looksLikeCode(text) {
                     codeContent(text)
+                } else if TextTransformer.looksLikeMarkdown(text) {
+                    markdownOrPlainContent(text)
                 } else {
                     ScrollView {
                         let short = text.count < 55 && !text.contains("\n")
@@ -442,14 +447,47 @@ struct ClipboardPreview: View {
     }
 
     private var imageContent: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             if let image = entry.image {
-                Image(nsImage: image).resizable().scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                HStack(spacing: 8) {
+                    Button {
+                        zoomActualImage.toggle()
+                    } label: {
+                        Label(
+                            zoomActualImage ? L10n.text("适应窗口", en: "Fit Window") : L10n.text("1:1 原始像素", en: "1:1 Actual Size"),
+                            systemImage: zoomActualImage ? "arrow.down.right.and.arrow.up.left" : "plus.magnifyingglass"
+                        )
+                        .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+
+                    Button {
+                        saveImageAs(image)
+                    } label: {
+                        Label(L10n.text("另存为…", en: "Save As…"), systemImage: "square.and.arrow.down")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    Spacer()
+                }
+
+                if zoomActualImage {
+                    ScrollView([.horizontal, .vertical]) {
+                        Image(nsImage: image)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .onDrag(itemProvider)
+                    }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .onDrag(itemProvider)
+                } else {
+                    Image(nsImage: image).resizable().scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .onDrag(itemProvider)
+                }
             } else {
-                ContentUnavailableView("无法预览图片", systemImage: "photo")
+                ContentUnavailableView(L10n.text("无法预览图片", en: "Unable to preview image"), systemImage: "photo")
             }
 
             if !entry.detectedBarcodes.isEmpty {
@@ -621,6 +659,87 @@ struct ClipboardPreview: View {
         }
     }
 
+    private func saveImageAs(_ image: NSImage) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png, .jpeg]
+        panel.nameFieldStringValue = "ClipStack-Image.png"
+        guard panel.runModal() == .OK, let url = panel.url,
+              let tiff = image.tiffRepresentation,
+              let bitmap = NSBitmapImageRep(data: tiff) else { return }
+        let isJPEG = url.pathExtension.lowercased() == "jpg" || url.pathExtension.lowercased() == "jpeg"
+        let data = isJPEG
+            ? bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.92])
+            : bitmap.representation(using: .png, properties: [:])
+        if let data {
+            try? data.write(to: url, options: [.atomic])
+            flashCopied(L10n.text("已保存图片", en: "Image Saved"))
+        }
+    }
+
+    private func markdownOrPlainContent(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("", selection: $renderMarkdown) {
+                Text(L10n.text("原文", en: "Raw")).tag(false)
+                Text("Markdown").tag(true)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(width: 170)
+
+            ScrollView {
+                if renderMarkdown {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(Array(text.components(separatedBy: .newlines).enumerated()), id: \.offset) { _, rawLine in
+                            markdownLineView(rawLine)
+                        }
+                    }
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text(verbatim: text)
+                        .font(.system(size: 15))
+                        .lineSpacing(6)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func markdownLineView(_ line: String) -> some View {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if trimmed.hasPrefix("### ") {
+            markdownInlineText(String(trimmed.dropFirst(4)))
+                .font(.system(size: 16, weight: .bold))
+        } else if trimmed.hasPrefix("## ") {
+            markdownInlineText(String(trimmed.dropFirst(3)))
+                .font(.system(size: 18, weight: .bold))
+        } else if trimmed.hasPrefix("# ") {
+            markdownInlineText(String(trimmed.dropFirst(2)))
+                .font(.system(size: 21, weight: .bold))
+        } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+            HStack(alignment: .top, spacing: 8) {
+                Text("•").foregroundStyle(.secondary)
+                markdownInlineText(String(trimmed.dropFirst(2)))
+                    .font(.system(size: 14.5))
+            }
+        } else if trimmed.isEmpty {
+            Spacer().frame(height: 4)
+        } else {
+            markdownInlineText(line)
+                .font(.system(size: 14.5))
+                .lineSpacing(4)
+        }
+    }
+
+    private func markdownInlineText(_ raw: String) -> Text {
+        if let attr = try? AttributedString(markdown: raw, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
+            return Text(attr)
+        }
+        return Text(verbatim: raw)
+    }
+
     private func codeContent(_ text: String) -> some View {
         let lines = text.components(separatedBy: .newlines)
         let numbered = lines.count > 1 && lines.count <= 500
@@ -765,5 +884,185 @@ private struct SharePickerButton: NSViewRepresentable {
             let picker = NSSharingServicePicker(items: items)
             picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
         }
+    }
+}
+
+struct DiffPreviewView: View {
+    let first: ClipboardEntry
+    let second: ClipboardEntry
+    let onCopyDiff: (String) -> Void
+    let onClose: () -> Void
+
+    @State private var swapped = false
+    @State private var copied = false
+
+    var body: some View {
+        let oldEntry = swapped ? second : first
+        let newEntry = swapped ? first : second
+        let diff = TextDiffEngine.diff(old: oldEntry.plainTextValue, new: newEntry.plainTextValue)
+
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.left.arrow.right.square.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.text("文本差异对比（Diff）", en: "Text Diff Comparison"))
+                        .font(.system(size: 15, weight: .semibold))
+                    HStack(spacing: 8) {
+                        Text("+\(diff.addedCount)")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.green)
+                        Text("-\(diff.removedCount)")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.red)
+                        Text("·  \(oldEntry.sourceApp ?? oldEntry.kind.title)  →  \(newEntry.sourceApp ?? newEntry.kind.title)")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer()
+                Button { swapped.toggle() } label: {
+                    Label(L10n.text("互换", en: "Swap"), systemImage: "arrow.triangle.swap")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button {
+                    onCopyDiff(diff.unifiedText)
+                    copied = true
+                } label: {
+                    Label(copied ? L10n.text("已复制", en: "Copied") : L10n.text("复制 Diff", en: "Copy Diff"),
+                          systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+                Button(action: onClose) {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 22)
+            .padding(.vertical, 16)
+
+            Divider()
+
+            ScrollView([.vertical, .horizontal]) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(diff.lines) { line in
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(line.oldLineNumber.map(String.init) ?? "")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.tertiary)
+                                .frame(width: 28, alignment: .trailing)
+                            Text(line.newLineNumber.map(String.init) ?? "")
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(.tertiary)
+                                .frame(width: 28, alignment: .trailing)
+                            Text(line.kind == .added ? "+" : (line.kind == .removed ? "-" : " "))
+                                .font(.system(size: 12.5, weight: .bold, design: .monospaced))
+                                .foregroundStyle(line.kind == .added ? .green : (line.kind == .removed ? .red : .secondary))
+                                .frame(width: 12)
+                            Text(verbatim: line.text.isEmpty ? " " : line.text)
+                                .font(.system(size: 12.5, design: .monospaced))
+                                .textSelection(.enabled)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            line.kind == .added
+                                ? Color.green.opacity(0.11)
+                                : (line.kind == .removed ? Color.red.opacity(0.11) : Color.clear)
+                        )
+                    }
+                }
+                .padding(14)
+            }
+        }
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { copied = false }
+        }
+    }
+}
+
+struct QuickMiniPreview: View {
+    let entry: ClipboardEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                EntryIcon(entry: entry, size: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.sourceApp ?? entry.kind.title)
+                        .font(.system(size: 12.5, weight: .semibold)).lineLimit(1)
+                    Text(entry.createdAt, format: .dateTime.month().day().hour().minute())
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text(entry.kind.title)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.primary.opacity(0.06), in: Capsule())
+            }
+            Divider()
+            Group {
+                switch entry.kind {
+                case .image:
+                    VStack(alignment: .leading, spacing: 8) {
+                        if let img = entry.image {
+                            Image(nsImage: img).resizable().scaledToFit()
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .frame(maxWidth: .infinity, maxHeight: 190)
+                        }
+                        if let ocr = entry.ocrText, !ocr.isEmpty {
+                            ScrollView {
+                                Text(verbatim: ocr).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                case .color:
+                    VStack(alignment: .leading, spacing: 10) {
+                        if let c = NSColor(hexString: entry.colorHex ?? "") {
+                            RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: c)).frame(height: 90)
+                        }
+                        ForEach(TextTransformer.colorFormats(for: entry.colorHex ?? "")) { f in
+                            Text("\(f.label): \(f.value)")
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .lineLimit(1)
+                        }
+                    }
+                case .file:
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(entry.fileURLs, id: \.self) { url in
+                                Text(url.lastPathComponent).font(.system(size: 12, weight: .medium))
+                                Text(url.path).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                case .text, .link:
+                    let text = entry.text ?? ""
+                    ScrollView {
+                        if TextTransformer.looksLikeCode(text) {
+                            Text(SyntaxHighlighter.highlightBlock(String(text.prefix(4000))))
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Text(verbatim: String(text.prefix(4000)))
+                                .font(.system(size: 12.5))
+                                .lineSpacing(4)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .padding(14)
     }
 }
