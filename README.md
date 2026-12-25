@@ -14,7 +14,35 @@
   <img src="https://img.shields.io/badge/Swift-5.0-F05138?logo=swift&logoColor=white" alt="Swift 5" />
   <img src="https://img.shields.io/badge/Dependencies-0-2ea44f" alt="Zero Dependencies" />
   <img src="https://img.shields.io/badge/License-MIT-blue" alt="MIT License" />
+  <a href="https://github.com/wangLinWuYing/ClipStack/releases/latest">
+    <img src="https://img.shields.io/github/v/release/wangLinWuYing/ClipStack?label=Release" alt="Latest Release" />
+  </a>
 </p>
+
+---
+
+## 界面预览
+
+### 双栏历史管理窗口
+按「今天 / 昨天 / 本周 / 更早」分组，支持来源应用与类型筛选、常用短语别名、代码行号预览与一键转换：
+
+<p align="center">
+  <img src="docs/screenshots/library.png" alt="ClipStack 双栏历史管理窗口" width="880" />
+</p>
+
+### 悬浮快速粘贴面板 & 顺序粘贴栈
+全局快捷键随时呼出，`1–9` 键盘直达粘贴，开启「粘贴栈」即可连续复制、按序粘贴：
+
+<p align="center">
+  <img src="docs/screenshots/quick-panel.png" alt="ClipStack 快速粘贴面板" width="720" />
+</p>
+
+<details>
+<summary>查看设置窗口截图（开机自启 / 离线 OCR / 自定义热键 / 隐私黑名单）</summary>
+<p align="center">
+  <img src="docs/screenshots/settings.png" alt="ClipStack 设置窗口" width="520" />
+</p>
+</details>
 
 ---
 
@@ -68,9 +96,15 @@
 - **操作系统**：macOS 14.0 (Sonoma) 及以上
 - **开发环境**：Xcode 15.0 及以上
 
-## 构建与测试
+## 安装与构建
 
-### 使用 Xcode
+### 下载安装包（推荐）
+
+前往 [GitHub Releases](https://github.com/wangLinWuYing/ClipStack/releases/latest) 下载最新的 `ClipStack-v*.dmg` 或 `.zip`，将 `ClipStack.app` 拖入「应用程序」文件夹即可使用。
+
+> 首次打开如遇未公证提示，可在终端执行 `xattr -dr com.apple.quarantine /Applications/ClipStack.app` 后再打开。
+
+### 使用 Xcode 构建与测试
 
 1. 克隆仓库：
    ```bash

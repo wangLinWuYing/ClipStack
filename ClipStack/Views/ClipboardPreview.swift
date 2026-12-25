@@ -343,28 +343,32 @@ struct ClipboardPreview: View {
 
     private func codeContent(_ text: String) -> some View {
         let lines = text.components(separatedBy: .newlines)
+        let numbered = lines.count > 1 && lines.count <= 500
         return ScrollView([.vertical, .horizontal]) {
-            HStack(alignment: .top, spacing: 12) {
-                if lines.count > 1 {
-                    VStack(alignment: .trailing, spacing: 3) {
-                        ForEach(1...min(lines.count, 500), id: \.self) { lineNum in
-                            Text("\(lineNum)")
+            VStack(alignment: .leading, spacing: 3) {
+                if numbered {
+                    let gutterWidth = CGFloat(max(2, String(lines.count).count) * 9 + 4)
+                    ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text("\(idx + 1)")
                                 .font(.system(size: 12, design: .monospaced))
                                 .foregroundStyle(.tertiary)
+                                .frame(width: gutterWidth, alignment: .trailing)
+                            Text(verbatim: line.isEmpty ? " " : line)
+                                .font(.system(size: 13, design: .monospaced))
+                                .textSelection(.enabled)
                         }
                     }
-                    .padding(.vertical, 12)
-                    .padding(.leading, 12)
+                } else {
+                    Text(verbatim: text)
+                        .font(.system(size: 13, design: .monospaced))
+                        .lineSpacing(3)
+                        .textSelection(.enabled)
                 }
-                Text(verbatim: text)
-                    .font(.system(size: 13, design: .monospaced))
-                    .lineSpacing(3)
-                    .textSelection(.enabled)
-                    .padding(.vertical, 12)
-                    .padding(.trailing, 14)
-                    .padding(.leading, lines.count > 1 ? 0 : 14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.primary.opacity(0.07)))
         }
