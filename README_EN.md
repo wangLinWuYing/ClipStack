@@ -41,10 +41,10 @@
 
 - **Rich & Multi-Type Capture**: Captures plain text, RTF/HTML rich text (`↩` preserves formatting, `⇧↩` pastes stripped plain text), URLs, images, files, and colors (`HEX`, `RGB`, `HSL`, `SwiftUI`, `NSColor`).
 - **Offline Vision OCR & QR Tools**: Extracts text and QR/barcodes from screenshots offline via Apple's `Vision` framework for full-text search, and generates scannable QR codes from any text/link via `CoreImage`.
-- **Developer Smart Preview & AirDrop**: Built-in zero-dependency syntax highlighting (Swift/JS/Python/SQL/JSON) with line numbers, Unix timestamp & JWT offline decoding, and native macOS AirDrop / Share picker.
-- **Secret Guard & Auto-Rules**: Automatically blocks leaked API keys (`sk-`, `ghp_`, `AKIA`) and PEM private keys from entering history, strips URL tracking parameters (`utm_*`, `fbclid`, `spm`, etc.), and compresses oversized screenshots.
-- **Paste Stack, Pinboards & Frosted HUD**: Global sequential paste (`⌘⇧B`) with frosted HUD feedback, cursor-following Quick Panel option, customizable Pinboard group pills (`⌘1–5`), `⌘D` favorite / `⌘⌫` delete shortcuts, and optional system sound feedback.
-- **SQLite3 + FTS5 Incremental Engine & Bilingual UI**: O(1) incremental SQLite writes up to 10,000 entries, auto-expiry retention, JSON backup export/import, `ImageIO` thumbnail downsampling, native `AppIntents` Shortcuts, folder snippet sync, and full Chinese / English UI switching.
+- **Developer Smart Preview, Diff & AirDrop**: Built-in zero-dependency syntax highlighting (Swift/JS/Python/SQL/JSON) with line numbers, Markdown render toggle, two-item **line-level Text Diff**, 1:1 image zoom & Save As PNG/JPEG, Unix timestamp & JWT offline decoding, and native macOS AirDrop / Share picker.
+- **Secret Guard & Visual Auto-Rules**: Blocks leaked API keys (`sk-`, `ghp_`, `AKIA`), PEM private keys, and custom user-defined regex rules; strips URL tracking parameters (`utm_*`, `fbclid`, `spm`, plus custom params); compresses oversized screenshots.
+- **Paste Stack, Pinboards, Tab Preview & Themes**: Global sequential paste (`⌘⇧B`) with frosted HUD feedback, cursor-following Quick Panel with `Tab` mini preview drawer, customizable appearance/accent/density, Pinboard group pills (`⌘1–5`), `⌘D` / `⌘⌫` shortcuts, and optional system sound feedback.
+- **SQLite3 + FTS5 10k-Scale Engine & Open Automation**: O(1) incremental SQLite writes benchmarked at 10,000 entries, `clipstack://` URL Scheme, native `AppIntents` Shortcuts, optional local Ollama / OpenAI-compatible AI transforms (off by default), folder snippet sync, and full Chinese / English UI.
 
 ## Keyboard Shortcuts
 
@@ -58,6 +58,7 @@
 | `⇧ ↩` | Paste selected entry as plain text |
 | `1` – `9` | Instant paste top 9 entries (when not editing search) |
 | `Space` | Quick Look preview for files & images (Library window) |
+| `Tab` | Toggle Quick Panel mini preview drawer |
 | `⌘ D` | Favorite / unfavorite selected entry |
 | `⌘ ⌫` | Delete selected entry (when not typing) |
 | `⌘ 1` – `5` | Switch Pinboard group tabs |

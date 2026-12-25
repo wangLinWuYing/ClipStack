@@ -565,4 +565,44 @@ final class ClipStackTests: XCTestCase {
         XCTAssertEqual(req.value(forHTTPHeaderField: "Authorization"), "Bearer test-key")
         XCTAssertNotNil(req.httpBody)
     }
+
+    // MARK: - v1.6.0: 10,000-Entry SQLite + FTS5 Scale & Latency Benchmark
+
+    func testTenThousandEntriesSQLiteFTS5PerformanceAndCorrectness() {
+        let totalCount = 10_000
+        let baseDate = Date()
+        var batch: [ClipboardEntry] = []
+        batch.reserveCapacity(totalCount)
+
+        for i in 0..<totalCount {
+            let text = i == 7_777
+                ? "ClipStack needle benchmark token xylophone_9981"
+                : "Sample clipboard history record #\(i) generated for SQLite FTS5 stress testing"
+            batch.append(ClipboardEntry(
+                kind: .text,
+                text: text,
+                sourceApp: i % 2 == 0 ? "Xcode" : "Terminal",
+                createdAt: baseDate.addingTimeInterval(Double(-i))
+            ))
+        }
+
+        let insertStart = CFAbsoluteTimeGetCurrent()
+        storage.database.replaceAll(batch)
+        let insertSeconds = CFAbsoluteTimeGetCurrent() - insertStart
+        XCTAssertEqual(storage.database.count(), totalCount)
+        XCTAssertLessThan(insertSeconds, 10.0, "10k batch insert took \(insertSeconds)s")
+
+        let searchStart = CFAbsoluteTimeGetCurrent()
+        let hits = storage.ftsSearchIDs(query: "xylophone_9981 needle")
+        let searchMs = (CFAbsoluteTimeGetCurrent() - searchStart) * 1000
+        XCTAssertEqual(hits, Set([batch[7_777].id]))
+        XCTAssertLessThan(searchMs, 100.0, "10k FTS5 search took \(searchMs)ms")
+
+        let upsertStart = CFAbsoluteTimeGetCurrent()
+        let extra = ClipboardEntry(kind: .text, text: "Incremental O(1) insert on 10k DB")
+        storage.database.upsert(extra)
+        let upsertMs = (CFAbsoluteTimeGetCurrent() - upsertStart) * 1000
+        XCTAssertEqual(storage.database.count(), totalCount + 1)
+        XCTAssertLessThan(upsertMs, 100.0, "Incremental upsert on 10k DB took \(upsertMs)ms")
+    }
 }
