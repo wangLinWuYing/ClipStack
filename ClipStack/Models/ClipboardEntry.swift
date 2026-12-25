@@ -19,6 +19,8 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     var alias: String?
     var snippetGroup: String?
     var ocrText: String?
+    var rtfFileName: String?
+    var htmlFileName: String?
 
     init(
         id: UUID = UUID(),
@@ -37,7 +39,9 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         isFavorite: Bool = false,
         alias: String? = nil,
         snippetGroup: String? = nil,
-        ocrText: String? = nil
+        ocrText: String? = nil,
+        rtfFileName: String? = nil,
+        htmlFileName: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -56,6 +60,12 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         self.alias = alias
         self.snippetGroup = snippetGroup
         self.ocrText = ocrText
+        self.rtfFileName = rtfFileName
+        self.htmlFileName = htmlFileName
+    }
+
+    var hasRichFormat: Bool {
+        rtfFileName != nil || htmlFileName != nil
     }
 
     var preview: String {
@@ -298,6 +308,8 @@ extension ClipboardEntry {
         alias = try container.decodeIfPresent(String.self, forKey: .alias)
         snippetGroup = try container.decodeIfPresent(String.self, forKey: .snippetGroup)
         ocrText = try container.decodeIfPresent(String.self, forKey: .ocrText)
+        rtfFileName = try container.decodeIfPresent(String.self, forKey: .rtfFileName)
+        htmlFileName = try container.decodeIfPresent(String.self, forKey: .htmlFileName)
     }
 }
 

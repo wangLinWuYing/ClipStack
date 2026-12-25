@@ -170,6 +170,43 @@ enum TextTransformer {
         ]
     }
 
+    static func containsTemplatePlaceholders(_ text: String) -> Bool {
+        let tokens = ["{{date}}", "{{time}}", "{{datetime}}", "{{uuid}}", "{{clipboard}}"]
+        return tokens.contains { text.contains($0) }
+    }
+
+    static func expandTemplate(
+        _ text: String,
+        clipboard: String?,
+        now: Date = Date(),
+        uuidProvider: () -> String = { UUID().uuidString }
+    ) -> String {
+        guard containsTemplatePlaceholders(text) else { return text }
+
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
+
+        dateFormatter.dateFormat = "yyyy-MM-dd"
+        let dateStr = dateFormatter.string(from: now)
+
+        dateFormatter.dateFormat = "HH:mm:ss"
+        let timeStr = dateFormatter.string(from: now)
+
+        dateFormatter.dateFormat = "yyyy-MM-dd HH:mm"
+        let dateTimeStr = dateFormatter.string(from: now)
+
+        var output = text
+            .replacingOccurrences(of: "{{date}}", with: dateStr)
+            .replacingOccurrences(of: "{{time}}", with: timeStr)
+            .replacingOccurrences(of: "{{datetime}}", with: dateTimeStr)
+            .replacingOccurrences(of: "{{clipboard}}", with: clipboard ?? "")
+
+        while let range = output.range(of: "{{uuid}}") {
+            output.replaceSubrange(range, with: uuidProvider())
+        }
+        return output
+    }
+
     private static func rgbToHSL(r: CGFloat, g: CGFloat, b: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
         let maxC = max(r, g, b)
         let minC = min(r, g, b)

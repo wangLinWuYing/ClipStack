@@ -11,6 +11,11 @@ struct HotKeyShortcut: Codable, Equatable {
         carbonModifiers: UInt32(cmdKey | shiftKey)
     )
 
+    static let defaultPasteStack = HotKeyShortcut(
+        keyCode: UInt32(kVK_ANSI_B),
+        carbonModifiers: UInt32(cmdKey | shiftKey)
+    )
+
     var eventModifierFlags: NSEvent.ModifierFlags {
         var flags: NSEvent.ModifierFlags = []
         if carbonModifiers & UInt32(cmdKey) != 0 { flags.insert(.command) }

@@ -56,6 +56,7 @@ struct ClipboardPreview: View {
     let favorite: () -> Void
     let delete: () -> Void
     let copyText: (String) -> Void
+    let updateText: (String) -> Void
     let updateSnippet: (String?, String?) -> Void
     let enqueueStack: () -> Void
     let canQuickLook: Bool
@@ -68,6 +69,8 @@ struct ClipboardPreview: View {
     @State private var editingSnippet = false
     @State private var draftAlias = ""
     @State private var draftGroup = ""
+    @State private var editingText = false
+    @State private var draftText = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -96,6 +99,22 @@ struct ClipboardPreview: View {
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 Spacer()
+
+                if entry.kind == .text || entry.kind == .link {
+                    Button {
+                        if editingText {
+                            editingText = false
+                        } else {
+                            draftText = entry.text ?? ""
+                            editingText = true
+                        }
+                    } label: {
+                        Image(systemName: editingText ? "pencil.circle.fill" : "pencil")
+                            .foregroundStyle(editingText ? Color.accentColor : Color.secondary)
+                            .frame(width: 30, height: 30)
+                    }
+                    .help(editingText ? "退出编辑" : "编辑内容 / 插入动态模板占位符")
+                }
 
                 if entry.kind == .text || entry.kind == .link, let text = entry.text, !text.isEmpty {
                     Menu {
@@ -213,6 +232,15 @@ struct ClipboardPreview: View {
                 if entry.kind == .text || entry.kind == .link {
                     Text("·")
                     Text("\(entry.text?.count ?? 0) 个字符")
+                    if entry.hasRichFormat {
+                        Text("·")
+                        Label("富文本", systemImage: "textformat")
+                    }
+                    if let text = entry.text, TextTransformer.containsTemplatePlaceholders(text) {
+                        Text("·")
+                        Label("动态模板", systemImage: "curlybraces.square")
+                            .foregroundStyle(Color.accentColor)
+                    }
                     if entry.kind == .text, let text = entry.text, TextTransformer.looksLikeCode(text) {
                         Text("·")
                         Label("代码片段", systemImage: "chevron.left.forwardslash.chevron.right")
@@ -247,50 +275,88 @@ struct ClipboardPreview: View {
     }
 
     @ViewBuilder private var content: some View {
-        switch entry.kind {
-        case .text:
-            let text = entry.text ?? ""
-            if TextTransformer.looksLikeCode(text) {
-                codeContent(text)
-            } else {
-                ScrollView {
-                    let short = text.count < 55 && !text.contains("\n")
-                    Text(verbatim: text)
-                        .font(.system(size: short ? 24 : 16, weight: short ? .semibold : .regular))
-                        .lineSpacing(6)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        if editingText && (entry.kind == .text || entry.kind == .link) {
+            inlineEditor
+        } else {
+            switch entry.kind {
+            case .text:
+                let text = entry.text ?? ""
+                if TextTransformer.looksLikeCode(text) {
+                    codeContent(text)
+                } else {
+                    ScrollView {
+                        let short = text.count < 55 && !text.contains("\n")
+                        Text(verbatim: text)
+                            .font(.system(size: short ? 24 : 16, weight: short ? .semibold : .regular))
+                            .lineSpacing(6)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
-            }
-        case .link:
-            linkContent
-        case .image:
-            imageContent
-        case .file:
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    ForEach(entry.fileURLs, id: \.self) { url in
-                        HStack(spacing: 14) {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
-                                .resizable().scaledToFit().frame(width: 46, height: 46)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(url.lastPathComponent).font(.headline)
-                                Text(url.path).font(.callout).foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
+            case .link:
+                linkContent
+            case .image:
+                imageContent
+            case .file:
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        ForEach(entry.fileURLs, id: \.self) { url in
+                            HStack(spacing: 14) {
+                                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                                    .resizable().scaledToFit().frame(width: 46, height: 46)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(url.lastPathComponent).font(.headline)
+                                    Text(url.path).font(.callout).foregroundStyle(.secondary)
+                                        .textSelection(.enabled)
+                                }
+                                Spacer()
+                                Button {
+                                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                                } label: {
+                                    Image(systemName: "magnifyingglass")
+                                }
+                                .buttonStyle(.borderless).help("在访达中显示")
                             }
-                            Spacer()
-                            Button {
-                                NSWorkspace.shared.activateFileViewerSelecting([url])
-                            } label: {
-                                Image(systemName: "magnifyingglass")
-                            }
-                            .buttonStyle(.borderless).help("在访达中显示")
                         }
                     }
                 }
+            case .color:
+                colorContent
             }
-        case .color:
-            colorContent
+        }
+    }
+
+    private var inlineEditor: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text("插入占位符：").font(.caption).foregroundStyle(.secondary)
+                ForEach(["{{date}}", "{{time}}", "{{datetime}}", "{{uuid}}", "{{clipboard}}"], id: \.self) { token in
+                    Button(token) {
+                        draftText.append(token)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .font(.system(size: 11, design: .monospaced))
+                }
+            }
+            TextEditor(text: $draftText)
+                .font(.system(size: 13.5, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .padding(10)
+                .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.accentColor.opacity(0.35)))
+            HStack {
+                Text("保存后粘贴时自动展开占位符").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("取消") { editingText = false }
+                Button("保存修改") {
+                    updateText(draftText)
+                    editingText = false
+                    flashCopied("已保存")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
         }
     }
 

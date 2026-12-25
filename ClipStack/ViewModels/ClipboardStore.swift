@@ -34,12 +34,23 @@ final class ClipboardStore: ObservableObject {
     @Published private(set) var ocrInProgressIDs: Set<UUID> = []
     @Published var isStackRecording = false
     @Published var stackModeFIFO = true
+    @Published private(set) var isPaused = false
+    @Published private(set) var pauseUntil: Date?
     @Published var hotKeyRegistered = false
+    @Published var stackHotKeyRegistered = false
     @Published var hotKeyShortcut: HotKeyShortcut {
         didSet {
-            saveHotKeyShortcut()
+            saveHotKeyShortcut(hotKeyShortcut, forKey: Self.hotKeyStorageKey)
             if let onHotKeyChange {
                 hotKeyRegistered = onHotKeyChange(hotKeyShortcut)
+            }
+        }
+    }
+    @Published var stackHotKeyShortcut: HotKeyShortcut {
+        didSet {
+            saveHotKeyShortcut(stackHotKeyShortcut, forKey: Self.stackHotKeyStorageKey)
+            if let onStackHotKeyChange {
+                stackHotKeyRegistered = onStackHotKeyChange(stackHotKeyShortcut)
             }
         }
     }
@@ -67,14 +78,17 @@ final class ClipboardStore: ObservableObject {
     }
 
     var onHotKeyChange: ((HotKeyShortcut) -> Bool)?
+    var onStackHotKeyChange: ((HotKeyShortcut) -> Bool)?
 
     let storage: ClipboardStorage
     private let defaults: UserDefaults
     private let pasteboard = NSPasteboard.general
     private var timer: Timer?
+    private var pauseTimer: Timer?
     private var lastChangeCount = NSPasteboard.general.changeCount
 
     private static let hotKeyStorageKey = "clipstack.hotkey.v1"
+    private static let stackHotKeyStorageKey = "clipstack.stackHotkey.v1"
     private static let maxEntriesKey = "clipstack.maxEntries.v1"
     private static let ignoreSensitiveKey = "clipstack.ignoreSensitive.v1"
     private static let excludedAppsKey = "clipstack.excludedApps.v1"
@@ -112,6 +126,13 @@ final class ClipboardStore: ObservableObject {
             self.hotKeyShortcut = savedShortcut
         } else {
             self.hotKeyShortcut = .default
+        }
+
+        if let data = defaults.data(forKey: Self.stackHotKeyStorageKey),
+           let savedStackShortcut = try? JSONDecoder().decode(HotKeyShortcut.self, from: data) {
+            self.stackHotKeyShortcut = savedStackShortcut
+        } else {
+            self.stackHotKeyShortcut = .defaultPasteStack
         }
 
         let savedMax = defaults.integer(forKey: Self.maxEntriesKey)
@@ -207,12 +228,47 @@ final class ClipboardStore: ObservableObject {
     }
 
     func pollPasteboard() {
+        if isPaused {
+            if let pauseUntil, Date() >= pauseUntil {
+                resumeMonitoring()
+            } else {
+                // Swallow clipboard changes while paused so they aren't captured on resume.
+                lastChangeCount = pasteboard.changeCount
+                return
+            }
+        }
         guard pasteboard.changeCount != lastChangeCount else { return }
         lastChangeCount = pasteboard.changeCount
 
         if shouldIgnoreCurrentPasteboard() { return }
         guard let entry = readCurrentPasteboardEntry() else { return }
         add(entry)
+    }
+
+    func pauseMonitoring(minutes: Int? = nil) {
+        pauseTimer?.invalidate()
+        pauseTimer = nil
+        isPaused = true
+        lastChangeCount = pasteboard.changeCount
+        if let minutes, minutes > 0 {
+            let until = Date().addingTimeInterval(TimeInterval(minutes * 60))
+            pauseUntil = until
+            pauseTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(minutes * 60), repeats: false) { [weak self] _ in
+                Task { @MainActor in
+                    self?.resumeMonitoring()
+                }
+            }
+        } else {
+            pauseUntil = nil
+        }
+    }
+
+    func resumeMonitoring() {
+        pauseTimer?.invalidate()
+        pauseTimer = nil
+        isPaused = false
+        pauseUntil = nil
+        lastChangeCount = pasteboard.changeCount
     }
 
     func shouldIgnorePasteboard(types: [NSPasteboard.PasteboardType]?, appName: String?, bundleID: String?) -> Bool {
@@ -257,6 +313,10 @@ final class ClipboardStore: ObservableObject {
         hotKeyShortcut = .default
     }
 
+    func resetStackHotKey() {
+        stackHotKeyShortcut = .defaultPasteStack
+    }
+
     func add(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -286,7 +346,8 @@ final class ClipboardStore: ObservableObject {
         var preservedAlias = incoming.alias
         var preservedGroup = incoming.snippetGroup
         var preservedOCR = incoming.ocrText
-        var filesToDelete: [String] = []
+        var oldImageFiles: [String] = []
+        var oldRichFiles: [String] = []
         entries.removeAll { existing in
             guard existing.duplicateKey == incoming.duplicateKey else { return false }
             if existing.isFavorite { preservedFavorite = true }
@@ -294,7 +355,13 @@ final class ClipboardStore: ObservableObject {
             if preservedGroup == nil { preservedGroup = existing.snippetGroup }
             if preservedOCR == nil { preservedOCR = existing.ocrText }
             if let oldFile = existing.imageFileName, oldFile != incoming.imageFileName {
-                filesToDelete.append(oldFile)
+                oldImageFiles.append(oldFile)
+            }
+            if let oldRTF = existing.rtfFileName, oldRTF != incoming.rtfFileName {
+                oldRichFiles.append(oldRTF)
+            }
+            if let oldHTML = existing.htmlFileName, oldHTML != incoming.htmlFileName {
+                oldRichFiles.append(oldHTML)
             }
             return true
         }
@@ -304,9 +371,8 @@ final class ClipboardStore: ObservableObject {
         incoming.ocrText = preservedOCR
         entries.insert(incoming, at: 0)
 
-        for file in filesToDelete {
-            storage.deleteImage(fileName: file)
-        }
+        for file in oldImageFiles { storage.deleteImage(fileName: file) }
+        for file in oldRichFiles { storage.deleteRichData(fileName: file) }
 
         if isStackRecording {
             enqueueToStack(incoming)
@@ -375,11 +441,12 @@ final class ClipboardStore: ObservableObject {
         return true
     }
 
-    // MARK: - Copy, Paste & Snippets
+    // MARK: - Copy, Paste, Edit, Batch & Snippets
 
     func copy(_ entry: ClipboardEntry) {
+        let currentClip = pasteboard.string(forType: .string)
         pasteboard.clearContents()
-        write(entry)
+        write(entry, currentClipboardText: currentClip)
         lastChangeCount = pasteboard.changeCount
     }
 
@@ -393,10 +460,21 @@ final class ClipboardStore: ObservableObject {
 
     func paste(_ entry: ClipboardEntry, into app: NSRunningApplication?, plainText: Bool = false) {
         if plainText {
-            copyRawString(entry.plainTextValue)
+            let currentClip = pasteboard.string(forType: .string)
+            let expanded = TextTransformer.expandTemplate(entry.plainTextValue, clipboard: currentClip)
+            copyRawString(expanded)
         } else {
             copy(entry)
         }
+        pasteCurrentPasteboard(into: app)
+    }
+
+    func pasteRawString(_ string: String, into app: NSRunningApplication?) {
+        copyRawString(string)
+        pasteCurrentPasteboard(into: app)
+    }
+
+    private func pasteCurrentPasteboard(into app: NSRunningApplication?) {
         guard let app, !app.isTerminated else { return }
         if !app.isActive { app.activate() }
         guard canPaste else { return }
@@ -408,6 +486,36 @@ final class ClipboardStore: ObservableObject {
                   !NSApp.isActive else { return }
             self.simulatePaste()
         }
+    }
+
+    func updateText(_ entry: ClipboardEntry, newText: String) {
+        guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        let trimmed = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        storage.deleteRichData(fileName: entries[index].rtfFileName)
+        storage.deleteRichData(fileName: entries[index].htmlFileName)
+        entries[index].rtfFileName = nil
+        entries[index].htmlFileName = nil
+        entries[index].text = newText
+        if entries[index].kind == .link, TextTransformer.detectURL(in: newText) == nil {
+            entries[index].kind = .text
+        } else if entries[index].kind == .text, TextTransformer.detectURL(in: newText) != nil {
+            entries[index].kind = .link
+        }
+        save()
+    }
+
+    func mergeEntries(_ selected: [ClipboardEntry], separator: String) -> String {
+        selected.map(\.plainTextValue).filter { !$0.isEmpty }.joined(separator: separator)
+    }
+
+    func delete(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        let removed = entries.filter { ids.contains($0.id) }
+        entries.removeAll { ids.contains($0.id) }
+        removed.forEach { storage.deleteAssociatedFiles(for: $0) }
+        pasteStack.removeAll { ids.contains($0.id) }
+        save()
     }
 
     func updateSnippet(_ entry: ClipboardEntry, alias: String?, group: String?) {
@@ -430,14 +538,15 @@ final class ClipboardStore: ObservableObject {
 
     func delete(_ entry: ClipboardEntry) {
         entries.removeAll { $0.id == entry.id }
-        storage.deleteImage(fileName: entry.imageFileName)
+        storage.deleteAssociatedFiles(for: entry)
+        pasteStack.removeAll { $0.id == entry.id }
         save()
     }
 
     func clearNonFavorites() {
-        let removedFiles = entries.filter { !$0.isFavorite }.compactMap(\.imageFileName)
+        let removed = entries.filter { !$0.isFavorite }
         entries.removeAll { !$0.isFavorite }
-        removedFiles.forEach { storage.deleteImage(fileName: $0) }
+        removed.forEach { storage.deleteAssociatedFiles(for: $0) }
         save()
     }
 
@@ -472,7 +581,7 @@ final class ClipboardStore: ObservableObject {
         let keptRegular = Array(regular.prefix(regularLimit))
         let evicted = regular.dropFirst(regularLimit)
         for item in evicted {
-            storage.deleteImage(fileName: item.imageFileName)
+            storage.deleteAssociatedFiles(for: item)
         }
         // Maintain chronological order among kept entries.
         let keptIDs = Set(favorites.map(\.id)).union(keptRegular.map(\.id))
@@ -529,12 +638,39 @@ final class ClipboardStore: ObservableObject {
             return ClipboardEntry(kind: .link, text: trimmed, sourceApp: sourceApp)
         }
 
-        return ClipboardEntry(kind: .text, text: text, sourceApp: sourceApp)
+        let entryID = UUID()
+        let rtfFile = pasteboard.data(forType: .rtf).flatMap { storage.saveRichData($0, for: entryID, fileExtension: "rtf") }
+        let htmlFile = pasteboard.data(forType: .html).flatMap { storage.saveRichData($0, for: entryID, fileExtension: "html") }
+
+        return ClipboardEntry(
+            id: entryID,
+            kind: .text,
+            text: text,
+            sourceApp: sourceApp,
+            rtfFileName: rtfFile,
+            htmlFileName: htmlFile
+        )
     }
 
-    private func write(_ entry: ClipboardEntry) {
+    private func write(_ entry: ClipboardEntry, currentClipboardText: String?) {
         switch entry.kind {
-        case .text, .link:
+        case .text:
+            let raw = entry.text ?? ""
+            if TextTransformer.containsTemplatePlaceholders(raw) {
+                let expanded = TextTransformer.expandTemplate(raw, clipboard: currentClipboardText)
+                pasteboard.setString(expanded, forType: .string)
+            } else {
+                var types: [NSPasteboard.PasteboardType] = [.string]
+                let rtfData = entry.rtfFileName.flatMap { storage.loadRichData(fileName: $0) }
+                let htmlData = entry.htmlFileName.flatMap { storage.loadRichData(fileName: $0) }
+                if rtfData != nil { types.append(.rtf) }
+                if htmlData != nil { types.append(.html) }
+                pasteboard.declareTypes(types, owner: nil)
+                pasteboard.setString(raw, forType: .string)
+                if let rtfData { pasteboard.setData(rtfData, forType: .rtf) }
+                if let htmlData { pasteboard.setData(htmlData, forType: .html) }
+            }
+        case .link:
             pasteboard.setString(entry.text ?? "", forType: .string)
         case .image:
             guard let image = entry.resolveImage(from: storage) else { return }
@@ -555,9 +691,9 @@ final class ClipboardStore: ObservableObject {
         NSWorkspace.shared.frontmostApplication?.localizedName
     }
 
-    private func saveHotKeyShortcut() {
-        guard let data = try? JSONEncoder().encode(hotKeyShortcut) else { return }
-        defaults.set(data, forKey: Self.hotKeyStorageKey)
+    private func saveHotKeyShortcut(_ shortcut: HotKeyShortcut, forKey key: String) {
+        guard let data = try? JSONEncoder().encode(shortcut) else { return }
+        defaults.set(data, forKey: key)
     }
 
     private func save() {

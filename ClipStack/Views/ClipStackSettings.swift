@@ -64,6 +64,21 @@ struct ClipStackSettings: View {
                         Text("全局注册失败，请尝试其他组合键").foregroundStyle(.orange)
                     }
                 }
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        ShortcutRecorderButton(shortcut: $store.stackHotKeyShortcut)
+                        if store.stackHotKeyShortcut != .defaultPasteStack {
+                            Button("恢复默认") { store.resetStackHotKey() }
+                                .buttonStyle(.link)
+                                .font(.callout)
+                        }
+                    }
+                } label: {
+                    Text("粘贴栈依次出栈（全局）")
+                    if !store.stackHotKeyRegistered {
+                        Text("全局注册失败，请尝试其他组合键").foregroundStyle(.orange)
+                    }
+                }
                 LabeledContent("搜索", value: "⌘ F")
                 LabeledContent("选择记录", value: "↑  ↓")
                 LabeledContent("粘贴选中项", value: "↩")

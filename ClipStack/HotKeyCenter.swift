@@ -2,99 +2,119 @@ import AppKit
 import Carbon.HIToolbox
 
 final class HotKeyCenter {
-    private var hotKeyRef: EventHotKeyRef?
-    private var eventHandlerRef: EventHandlerRef?
-    private var localShortcut: Any?
-    private var shortcut: HotKeyShortcut
-    private let action: () -> Void
-
-    init(shortcut: HotKeyShortcut = .default, action: @escaping () -> Void) {
-        self.shortcut = shortcut
-        self.action = action
+    enum Slot: UInt32, CaseIterable {
+        case quickPanel = 1
+        case pasteStackNext = 2
     }
 
+    private struct Registration {
+        var shortcut: HotKeyShortcut
+        var hotKeyRef: EventHotKeyRef?
+        var localMonitor: Any?
+        var action: () -> Void
+    }
+
+    private var registrations: [Slot: Registration] = [:]
+    private var eventHandlerRef: EventHandlerRef?
+
+    init() {}
+
     deinit {
-        unregisterCurrentHotKey()
+        for slot in Slot.allCases {
+            unregister(slot: slot)
+        }
         if let eventHandlerRef {
             RemoveEventHandler(eventHandlerRef)
         }
     }
 
     @discardableResult
-    func register(shortcut newShortcut: HotKeyShortcut? = nil) -> Bool {
-        if let newShortcut {
-            self.shortcut = newShortcut
-        }
-        unregisterCurrentHotKey()
+    func register(slot: Slot, shortcut: HotKeyShortcut, action: @escaping () -> Void) -> Bool {
+        unregister(slot: slot)
+        guard ensureEventHandlerInstalled() else { return false }
 
         let expectedKeyCode = UInt16(shortcut.keyCode)
         let expectedModifiers = shortcut.eventModifierFlags
 
-        // Some keyboard sources deliver an ordinary key event to our key window.
-        localShortcut = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             guard event.keyCode == expectedKeyCode,
                   event.modifierFlags.intersection([.command, .shift, .option, .control]) == expectedModifiers
             else { return event }
-            if !event.isARepeat { self?.action() }
+            if !event.isARepeat { action() }
             return nil
         }
 
-        if eventHandlerRef == nil {
-            var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            let selfPointer = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
-
-            let installed = InstallEventHandler(
-                GetApplicationEventTarget(),
-                { _, event, userData in
-                    guard let event, let userData else { return noErr }
-                    var hotKeyID = EventHotKeyID()
-                    GetEventParameter(
-                        event,
-                        EventParamName(kEventParamDirectObject),
-                        EventParamType(typeEventHotKeyID),
-                        nil,
-                        MemoryLayout<EventHotKeyID>.size,
-                        nil,
-                        &hotKeyID
-                    )
-
-                    guard hotKeyID.signature == OSType("CLIP"), hotKeyID.id == 1 else {
-                        return OSStatus(eventNotHandledErr)
-                    }
-                    let center = Unmanaged<HotKeyCenter>.fromOpaque(userData).takeUnretainedValue()
-                    DispatchQueue.main.async {
-                        center.action()
-                    }
-                    return noErr
-                },
-                1,
-                &eventType,
-                selfPointer,
-                &eventHandlerRef
-            )
-            guard installed == noErr else { return false }
-        }
-
-        let hotKeyID = EventHotKeyID(signature: OSType("CLIP"), id: 1)
-        return RegisterEventHotKey(
+        var ref: EventHotKeyRef?
+        let hotKeyID = EventHotKeyID(signature: OSType("CLIP"), id: slot.rawValue)
+        let status = RegisterEventHotKey(
             shortcut.keyCode,
             shortcut.carbonModifiers,
             hotKeyID,
             GetApplicationEventTarget(),
             0,
-            &hotKeyRef
-        ) == noErr
+            &ref
+        )
+
+        registrations[slot] = Registration(
+            shortcut: shortcut,
+            hotKeyRef: ref,
+            localMonitor: monitor,
+            action: action
+        )
+        return status == noErr
     }
 
-    private func unregisterCurrentHotKey() {
-        if let localShortcut {
-            NSEvent.removeMonitor(localShortcut)
-            self.localShortcut = nil
+    func unregister(slot: Slot) {
+        guard let existing = registrations.removeValue(forKey: slot) else { return }
+        if let monitor = existing.localMonitor {
+            NSEvent.removeMonitor(monitor)
         }
-        if let hotKeyRef {
-            UnregisterEventHotKey(hotKeyRef)
-            self.hotKeyRef = nil
+        if let ref = existing.hotKeyRef {
+            UnregisterEventHotKey(ref)
         }
+    }
+
+    private func handleHotKeyID(_ id: UInt32) {
+        guard let slot = Slot(rawValue: id), let reg = registrations[slot] else { return }
+        reg.action()
+    }
+
+    private func ensureEventHandlerInstalled() -> Bool {
+        if eventHandlerRef != nil { return true }
+        var eventType = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let selfPointer = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
+
+        let installed = InstallEventHandler(
+            GetApplicationEventTarget(),
+            { _, event, userData in
+                guard let event, let userData else { return noErr }
+                var hotKeyID = EventHotKeyID()
+                GetEventParameter(
+                    event,
+                    EventParamName(kEventParamDirectObject),
+                    EventParamType(typeEventHotKeyID),
+                    nil,
+                    MemoryLayout<EventHotKeyID>.size,
+                    nil,
+                    &hotKeyID
+                )
+
+                guard hotKeyID.signature == OSType("CLIP") else {
+                    return OSStatus(eventNotHandledErr)
+                }
+                let center = Unmanaged<HotKeyCenter>.fromOpaque(userData).takeUnretainedValue()
+                let id = hotKeyID.id
+                DispatchQueue.main.async {
+                    center.handleHotKeyID(id)
+                }
+                return noErr
+            },
+            1,
+            &eventType,
+            selfPointer,
+            &eventHandlerRef
+        )
+        return installed == noErr
     }
 }
 

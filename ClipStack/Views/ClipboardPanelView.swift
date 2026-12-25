@@ -9,6 +9,7 @@ struct ClipboardPanelView: View {
     let openQuick: () -> Void
     let openSettings: () -> Void
     let paste: (ClipboardEntry, Bool) -> Void
+    let pasteRaw: (String) -> Void
     let pasteNextStack: () -> Void
 
     @State private var search = ""
@@ -17,6 +18,8 @@ struct ClipboardPanelView: View {
     @State private var favoritesOnly = false
     @State private var sourceAppFilter: String?
     @State private var selectedID: UUID?
+    @State private var multiSelectedIDs: Set<UUID> = []
+    @State private var multiSelectMode = false
     @State private var copiedID: UUID?
     @State private var canPaste = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,6 +34,10 @@ struct ClipboardPanelView: View {
         VStack(spacing: 0) {
             if quick {
                 header(entries, index: index)
+                if store.isPaused {
+                    Divider()
+                    pausedBanner
+                }
                 if store.isStackRecording || !store.pasteStack.isEmpty {
                     Divider()
                     pasteStackBar
@@ -44,9 +51,17 @@ struct ClipboardPanelView: View {
                     HStack(spacing: 0) {
                         VStack(spacing: 0) {
                             header(entries, index: index)
+                            if store.isPaused {
+                                Divider()
+                                pausedBanner
+                            }
                             if store.isStackRecording || !store.pasteStack.isEmpty {
                                 Divider()
                                 pasteStackBar
+                            }
+                            if multiSelectMode || multiSelectedIDs.count > 1 {
+                                Divider()
+                                batchActionBar(entries)
                             }
                             results(entries, selected: selected)
                             Divider()
@@ -62,6 +77,7 @@ struct ClipboardPanelView: View {
                                     favorite: { store.toggleFavorite(selected) },
                                     delete: { store.delete(selected) },
                                     copyText: { raw in store.copyRawString(raw) },
+                                    updateText: { updated in store.updateText(selected, newText: updated) },
                                     updateSnippet: { alias, group in store.updateSnippet(selected, alias: alias, group: group) },
                                     enqueueStack: { store.enqueueToStack(selected) },
                                     canQuickLook: QuickLookCoordinator.shared.canPreview(selected, storage: store.storage),
@@ -117,6 +133,79 @@ struct ClipboardPanelView: View {
         }
     }
 
+    private var pausedBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "eye.slash.fill").foregroundStyle(.orange)
+            Text("隐身模式已开启 · 暂不记录新复制内容")
+                .font(.system(size: 12, weight: .medium))
+            Spacer()
+            Button("恢复监听") { store.resumeMonitoring() }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.orange)
+        }
+        .padding(.horizontal, quick ? 20 : 16)
+        .padding(.vertical, 7)
+        .background(Color.orange.opacity(0.1))
+    }
+
+    private func batchActionBar(_ entries: [ClipboardEntry]) -> some View {
+        let selectedEntries = entries.filter { multiSelectedIDs.contains($0.id) }
+        return HStack(spacing: 8) {
+            Text("已选 \(selectedEntries.count) 项")
+                .font(.system(size: 12, weight: .semibold))
+            Spacer()
+            if selectedEntries.count >= 2 {
+                Menu("合并粘贴") {
+                    Button("换行拼接") {
+                        pasteRaw(store.mergeEntries(selectedEntries, separator: "\n"))
+                        clearMultiSelection()
+                    }
+                    Button("空格拼接") {
+                        pasteRaw(store.mergeEntries(selectedEntries, separator: " "))
+                        clearMultiSelection()
+                    }
+                    Button("逗号拼接") {
+                        pasteRaw(store.mergeEntries(selectedEntries, separator: ", "))
+                        clearMultiSelection()
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .font(.system(size: 11, weight: .semibold))
+            }
+            if !selectedEntries.isEmpty {
+                Button("入粘贴栈") {
+                    selectedEntries.forEach { store.enqueueToStack($0) }
+                    clearMultiSelection()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(tint)
+
+                Button("删除") {
+                    store.delete(ids: Set(selectedEntries.map(\.id)))
+                    clearMultiSelection()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.red)
+            }
+            Button("完成") { clearMultiSelection() }
+                .buttonStyle(.plain)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 7)
+        .background(tint.opacity(0.08))
+    }
+
+    private func clearMultiSelection() {
+        multiSelectMode = false
+        multiSelectedIDs.removeAll()
+    }
+
     private var pasteStackBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 5) {
@@ -152,7 +241,7 @@ struct ClipboardPanelView: View {
                 Button {
                     pasteNextStack()
                 } label: {
-                    Text("粘贴下一条")
+                    Text("粘贴下一条 \(store.stackHotKeyShortcut.displayString)")
                         .font(.system(size: 11, weight: .semibold))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .foregroundStyle(.white)
@@ -181,6 +270,30 @@ struct ClipboardPanelView: View {
                 HStack(spacing: 10) {
                     Text("剪贴板历史").font(.system(size: 21, weight: .bold))
                     Spacer()
+                    Button {
+                        if multiSelectMode {
+                            clearMultiSelection()
+                        } else {
+                            multiSelectMode = true
+                        }
+                    } label: {
+                        Image(systemName: multiSelectMode ? "checklist.checked" : "checklist")
+                            .foregroundStyle(multiSelectMode ? tint : .secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 15))
+                    .help("批量多选（也可按住 ⌘/⇧ 点击）")
+
+                    Button {
+                        if store.isPaused { store.resumeMonitoring() } else { store.pauseMonitoring(minutes: 5) }
+                    } label: {
+                        Image(systemName: store.isPaused ? "eye.slash.fill" : "eye.slash")
+                            .foregroundStyle(store.isPaused ? .orange : .secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 15))
+                    .help(store.isPaused ? "恢复剪贴板监听" : "隐身模式：暂停监听 5 分钟")
+
                     Button { store.toggleStackRecording() } label: {
                         Image(systemName: store.isStackRecording ? "square.stack.3d.up.fill" : "square.stack.3d.up")
                             .foregroundStyle(store.isStackRecording ? tint : .secondary)
@@ -361,7 +474,7 @@ struct ClipboardPanelView: View {
                                     .padding(.top, section.group == groups.first?.group ? 4 : 10)
                                     .padding(.bottom, 3)
                                 ForEach(section.items, id: \.entry.id) { item in
-                                    rowView(entry: item.entry, index: item.index, selected: selected)
+                                    rowView(entry: item.entry, index: item.index, entries: entries, selected: selected)
                                 }
                             }
                         }
@@ -369,7 +482,7 @@ struct ClipboardPanelView: View {
                     } else {
                         LazyVStack(spacing: 2) {
                             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                                rowView(entry: entry, index: index, selected: selected)
+                                rowView(entry: entry, index: index, entries: entries, selected: selected)
                             }
                         }
                         .padding(.horizontal, 10).padding(.vertical, quick ? 8 : 4)
@@ -385,13 +498,18 @@ struct ClipboardPanelView: View {
         }
     }
 
-    private func rowView(entry: ClipboardEntry, index: Int, selected: ClipboardEntry?) -> some View {
-        HistoryRow(entry: entry, quick: quick, selected: selected?.id == entry.id,
-                   number: index < 9 ? index + 1 : nil, tint: tint)
+    private func rowView(entry: ClipboardEntry, index: Int, entries: [ClipboardEntry], selected: ClipboardEntry?) -> some View {
+        let isMultiChecked = multiSelectedIDs.contains(entry.id)
+        return HistoryRow(entry: entry, quick: quick, selected: selected?.id == entry.id || isMultiChecked,
+                          multiSelect: !quick && (multiSelectMode || multiSelectedIDs.count > 1),
+                          checked: isMultiChecked,
+                          number: index < 9 ? index + 1 : nil, tint: tint)
             .id(entry.id)
             .onDrag { entry.itemProvider(storage: store.storage) }
             .onTapGesture(count: 2) { paste(entry, false) }
-            .onTapGesture { selectedID = entry.id }
+            .onTapGesture {
+                handleRowTap(entry: entry, index: index, entries: entries)
+            }
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { selectedID = entry.id }
             .contextMenu {
@@ -428,6 +546,34 @@ struct ClipboardPanelView: View {
                 Button(entry.isFavorite ? "取消收藏" : "收藏") { store.toggleFavorite(entry) }
                 Button("删除", role: .destructive) { store.delete(entry) }
             }
+    }
+
+    private func handleRowTap(entry: ClipboardEntry, index: Int, entries: [ClipboardEntry]) {
+        guard !quick else {
+            selectedID = entry.id
+            return
+        }
+        let flags = NSEvent.modifierFlags.intersection([.command, .shift])
+        if multiSelectMode || flags.contains(.command) {
+            if multiSelectedIDs.contains(entry.id) {
+                multiSelectedIDs.remove(entry.id)
+            } else {
+                multiSelectedIDs.insert(entry.id)
+            }
+            selectedID = entry.id
+        } else if flags.contains(.shift),
+                  let anchorID = selectedID,
+                  let anchorIdx = entries.firstIndex(where: { $0.id == anchorID }) {
+            let lower = min(anchorIdx, index)
+            let upper = max(anchorIdx, index)
+            for idx in lower...upper {
+                multiSelectedIDs.insert(entries[idx].id)
+            }
+            selectedID = entry.id
+        } else {
+            multiSelectedIDs.removeAll()
+            selectedID = entry.id
+        }
     }
 
     private func libraryStatus(_ count: Int) -> some View {
@@ -507,6 +653,8 @@ private struct HistoryRow: View {
     let entry: ClipboardEntry
     let quick: Bool
     let selected: Bool
+    var multiSelect: Bool = false
+    var checked: Bool = false
     let number: Int?
     let tint: Color
     @State private var hovered = false
@@ -514,6 +662,11 @@ private struct HistoryRow: View {
 
     var body: some View {
         HStack(spacing: 11) {
+            if multiSelect {
+                Image(systemName: checked ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(checked ? tint : .secondary)
+                    .font(.system(size: 15))
+            }
             EntryIcon(entry: entry, size: quick ? 29 : 32)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {

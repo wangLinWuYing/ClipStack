@@ -232,5 +232,60 @@ final class ClipStackTests: XCTestCase {
         let data = try JSONEncoder().encode(shortcut)
         let decoded = try JSONDecoder().decode(HotKeyShortcut.self, from: data)
         XCTAssertEqual(decoded, shortcut)
+        XCTAssertEqual(HotKeyShortcut.defaultPasteStack.displayString, "⇧ ⌘ B")
+    }
+
+    // MARK: - v0.3.0: Dynamic Templates, Inline Edit, Rich Data, Pause & Batch
+
+    func testDynamicSnippetTemplateExpansion() {
+        let calendar = Calendar(identifier: .gregorian)
+        let fixedDate = calendar.date(from: DateComponents(year: 2026, month: 12, day: 25, hour: 9, minute: 5, second: 3))!
+        let template = "Date: {{date}} | Time: {{time}} | DT: {{datetime}} | ID: {{uuid}} | Clip: {{clipboard}}"
+        XCTAssertTrue(TextTransformer.containsTemplatePlaceholders(template))
+
+        let expanded = TextTransformer.expandTemplate(
+            template,
+            clipboard: "hello",
+            now: fixedDate,
+            uuidProvider: { "UUID-1234" }
+        )
+        XCTAssertEqual(expanded, "Date: 2026-12-25 | Time: 09:05:03 | DT: 2026-12-25 09:05 | ID: UUID-1234 | Clip: hello")
+    }
+
+    func testRichDataPersistenceInlineEditAndCleanup() {
+        let id = UUID()
+        let rtfFile = storage.saveRichData(Data("{\\rtf1 hi}".utf8), for: id, fileExtension: "rtf")
+        XCTAssertNotNil(rtfFile)
+
+        let entry = ClipboardEntry(id: id, kind: .text, text: "hi", rtfFileName: rtfFile)
+        store.add(entry)
+        XCTAssertTrue(store.entries.first?.hasRichFormat == true)
+
+        // Editing text clears stale rich format file from disk.
+        store.updateText(entry, newText: "https://example.com")
+        XCTAssertEqual(store.entries.first?.kind, .link)
+        XCTAssertEqual(store.entries.first?.hasRichFormat, false)
+        XCTAssertNil(storage.loadRichData(fileName: rtfFile!))
+    }
+
+    func testPauseMonitoringAndBatchMergeDelete() {
+        store.pauseMonitoring(minutes: 5)
+        XCTAssertTrue(store.isPaused)
+        XCTAssertNotNil(store.pauseUntil)
+
+        store.resumeMonitoring()
+        XCTAssertFalse(store.isPaused)
+        XCTAssertNil(store.pauseUntil)
+
+        let e1 = ClipboardEntry(kind: .text, text: "First")
+        let e2 = ClipboardEntry(kind: .text, text: "Second")
+        let e3 = ClipboardEntry(kind: .text, text: "Third")
+        store.add(e1)
+        store.add(e2)
+        store.add(e3)
+
+        XCTAssertEqual(store.mergeEntries([e1, e2], separator: ", "), "First, Second")
+        store.delete(ids: Set([e1.id, e3.id]))
+        XCTAssertEqual(store.entries.map(\.id), [e2.id])
     }
 }

@@ -9,6 +9,7 @@ final class ClipboardStorage {
 
     let baseDirectory: URL
     let imagesDirectory: URL
+    let richDataDirectory: URL
     let historyFileURL: URL
     private let legacyDefaultsKey = "clipstack.history.v1"
     private let imageCache = NSCache<NSString, NSImage>()
@@ -23,6 +24,7 @@ final class ClipboardStorage {
             self.baseDirectory = appSupport.appendingPathComponent("ClipStack", isDirectory: true)
         }
         self.imagesDirectory = baseDirectory.appendingPathComponent("images", isDirectory: true)
+        self.richDataDirectory = baseDirectory.appendingPathComponent("rich", isDirectory: true)
         self.historyFileURL = baseDirectory.appendingPathComponent("history.json")
         imageCache.countLimit = 80
         ensureDirectories()
@@ -31,6 +33,7 @@ final class ClipboardStorage {
     private func ensureDirectories() {
         try? fileManager.createDirectory(at: baseDirectory, withIntermediateDirectories: true)
         try? fileManager.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
+        try? fileManager.createDirectory(at: richDataDirectory, withIntermediateDirectories: true)
     }
 
     func loadEntries(migrateLegacyDefaults: Bool = true) -> [ClipboardEntry] {
@@ -100,6 +103,33 @@ final class ClipboardStorage {
         try? fileManager.removeItem(at: imageURL(for: fileName))
     }
 
+    func saveRichData(_ data: Data, for id: UUID, fileExtension ext: String) -> String? {
+        ensureDirectories()
+        let fileName = "\(id.uuidString).\(ext)"
+        let url = richDataDirectory.appendingPathComponent(fileName)
+        do {
+            try data.write(to: url, options: [.atomic])
+            return fileName
+        } catch {
+            return nil
+        }
+    }
+
+    func loadRichData(fileName: String) -> Data? {
+        try? Data(contentsOf: richDataDirectory.appendingPathComponent(fileName))
+    }
+
+    func deleteRichData(fileName: String?) {
+        guard let fileName else { return }
+        try? fileManager.removeItem(at: richDataDirectory.appendingPathComponent(fileName))
+    }
+
+    func deleteAssociatedFiles(for entry: ClipboardEntry) {
+        deleteImage(fileName: entry.imageFileName)
+        deleteRichData(fileName: entry.rtfFileName)
+        deleteRichData(fileName: entry.htmlFileName)
+    }
+
     func pruneUnusedImages(keeping activeFileNames: Set<String>) {
         guard let files = try? fileManager.contentsOfDirectory(atPath: imagesDirectory.path) else { return }
         for file in files where !activeFileNames.contains(file) {
@@ -113,10 +143,12 @@ final class ClipboardStorage {
         if let size = (try? historyFileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) {
             total += Int64(size)
         }
-        if let urls = try? fileManager.contentsOfDirectory(at: imagesDirectory, includingPropertiesForKeys: [.fileSizeKey]) {
-            for url in urls {
-                if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) {
-                    total += Int64(size)
+        for dir in [imagesDirectory, richDataDirectory] {
+            if let urls = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey]) {
+                for url in urls {
+                    if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) {
+                        total += Int64(size)
+                    }
                 }
             }
         }
