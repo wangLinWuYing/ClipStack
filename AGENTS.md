@@ -20,8 +20,8 @@ Release 构建通过后，将最新产物安装到 `/Applications/ClipStack.app`
 pkill -x ClipStack 2>/dev/null || true
 sleep 0.5
 rm -rf /Applications/ClipStack.app
-ditto /tmp/clipstack-release-dd/Build/Products/Release/ClipStack.app /Applications/ClipStack.app
-rm -rf /tmp/clipstack-dd /tmp/clipstack-release-dd
+ditto /tmp/clipstack-dd/Build/Products/Release/ClipStack.app /Applications/ClipStack.app
+rm -rf /tmp/clipstack-dd
 open /Applications/ClipStack.app
 ```
 启动后校验 `/Applications/ClipStack.app/Contents/Info.plist` 版本号与运行进程 PID。
@@ -31,7 +31,7 @@ open /Applications/ClipStack.app
   ```bash
   git -c credential.helper='!gh auth git-credential' push origin main
   ```
-- 若改动涉及明显的 UI 变化，同步刷新 `docs/screenshots/` 实拍截图并更新 `README.md`。
+- 若改动涉及明显的 UI 变化，使用隔离临时数据刷新 `docs/screenshots/` 实拍截图，逐张视觉核验无误后更新 `README.md`。
 - 发布新版本时：
   1. 在 `ClipStack.xcodeproj/project.pbxproj` 中递增 `MARKETING_VERSION` 与 `CURRENT_PROJECT_VERSION`。
   2. 提交并创建附注标签（如 `git tag -a v0.x.y -m "Release v0.x.y"`），通过 `--follow-tags` 推送。
