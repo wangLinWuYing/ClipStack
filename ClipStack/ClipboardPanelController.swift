@@ -119,9 +119,10 @@ final class ClipboardPanelController: NSObject {
     }
 
     private func makeSettings() -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 600),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
+                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = "ClipStack 设置"
+        window.contentMinSize = NSSize(width: 480, height: 520)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: ClipStackSettings(store: store))
         window.center()

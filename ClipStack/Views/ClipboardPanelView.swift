@@ -237,7 +237,7 @@ struct ClipboardPanelView: View {
             Button(action: openQuick) {
                 HStack(spacing: 6) {
                     Text("快速粘贴")
-                    KeyCap(label: "⌘ ⇧ V")
+                    KeyCap(label: store.hotKeyShortcut.displayString)
                 }
             }
             .buttonStyle(.plain)

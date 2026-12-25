@@ -1,13 +1,35 @@
+import AppKit
+import Carbon.HIToolbox
+import ServiceManagement
 import SwiftUI
 
 struct ClipStackSettings: View {
     @ObservedObject var store: ClipboardStore
     @State private var confirmClear = false
     @State private var trusted = false
+    @State private var launchAtLogin = false
+    @State private var launchError: String?
+    @State private var newExcludedApp = ""
+    @State private var diskUsage: Int64 = 0
+
     private var favorites: Int { store.entries.filter(\.isFavorite).count }
 
     var body: some View {
         Form {
+            Section("通用") {
+                Toggle(isOn: Binding(
+                    get: { launchAtLogin },
+                    set: { setLaunchAtLogin($0) }
+                )) {
+                    Label("开机自动启动", systemImage: "power")
+                    if let launchError {
+                        Text(launchError).foregroundStyle(.orange)
+                    } else {
+                        Text("登录 macOS 时自动在菜单栏启动 ClipStack。")
+                    }
+                }
+            }
+
             Section("自动粘贴") {
                 LabeledContent {
                     if trusted {
@@ -20,38 +42,247 @@ struct ClipStackSettings: View {
                     Text("未授权时仍可复制，返回原应用后按 ⌘V 粘贴。")
                 }
             }
+
             Section("键盘快捷键") {
-                LabeledContent("显示或隐藏快速面板", value: store.hotKeyRegistered ? "⌘ ⇧ V" : "⌘ ⇧ V  ·  全局注册失败")
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        ShortcutRecorderButton(shortcut: $store.hotKeyShortcut)
+                        if store.hotKeyShortcut != .default {
+                            Button("恢复默认") { store.resetHotKey() }
+                                .buttonStyle(.link)
+                                .font(.callout)
+                        }
+                    }
+                } label: {
+                    Text("显示或隐藏快速面板")
+                    if !store.hotKeyRegistered {
+                        Text("全局注册失败，请尝试其他组合键").foregroundStyle(.orange)
+                    }
+                }
                 LabeledContent("搜索", value: "⌘ F")
                 LabeledContent("选择记录", value: "↑  ↓")
                 LabeledContent("粘贴选中项", value: "↩")
                 LabeledContent("快速粘贴（未编辑搜索框时）", value: "1 – 9")
                 LabeledContent("关闭窗口", value: "Esc")
             }
-            Section("本机历史") {
+
+            Section("隐私保护") {
+                Toggle(isOn: $store.ignoreSensitivePasteboard) {
+                    Label("忽略密码管理器与敏感内容", systemImage: "lock.shield")
+                    Text("自动跳过标记为 Concealed / Transient 的剪贴板内容。")
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("忽略以下应用")
+                        Spacer()
+                        Menu("从运行中添加") {
+                            let apps = runningRegularApps()
+                            if apps.isEmpty {
+                                Text("没有可添加的应用")
+                            } else {
+                                ForEach(apps, id: \.self) { appName in
+                                    Button(appName) { store.addExcludedApp(appName) }
+                                }
+                            }
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                        Button("恢复默认") { store.resetExcludedApps() }
+                            .buttonStyle(.link)
+                            .font(.callout)
+                    }
+
+                    HStack(spacing: 8) {
+                        TextField("输入应用名称或 Bundle ID", text: $newExcludedApp)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { addCustomExcludedApp() }
+                        Button("添加") { addCustomExcludedApp() }
+                            .disabled(newExcludedApp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+
+                    if !store.excludedApps.isEmpty {
+                        FlowTags(items: store.excludedApps) { app in
+                            store.removeExcludedApp(app)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+
+            Section("本机历史与存储") {
+                Picker("历史上限（收藏不计入淘汰）", selection: $store.maxEntries) {
+                    Text("200 条").tag(200)
+                    Text("500 条").tag(500)
+                    Text("1000 条").tag(1000)
+                    Text("2000 条").tag(2000)
+                }
+
                 LabeledContent("共 \(store.entries.count) 条", value: "\(favorites) 条收藏")
+
                 HStack {
                     let counts = store.countsByKind()
                     ForEach(ClipboardEntryKind.allCases) { kind in
                         Label("\(kind.title) \(counts[kind, default: 0])", systemImage: kind.icon)
                             .font(.callout).foregroundStyle(.secondary)
-                        if kind != .color { Spacer() }
+                        if kind != ClipboardEntryKind.allCases.last { Spacer() }
                     }
                 }
+
+                LabeledContent {
+                    HStack(spacing: 10) {
+                        Text(ByteCountFormatter.string(fromByteCount: diskUsage, countStyle: .file))
+                            .foregroundStyle(.secondary)
+                        Button("在访达中显示") {
+                            NSWorkspace.shared.activateFileViewerSelecting([store.storage.baseDirectory])
+                        }
+                    }
+                } label: {
+                    Text("本地存储占用")
+                }
+
                 Button("清理非收藏记录…", role: .destructive) { confirmClear = true }
                     .disabled(favorites == store.entries.count)
             }
         }
         .formStyle(.grouped)
-        .onAppear { trusted = store.canPaste }
+        .onAppear { refreshStatus() }
+        .onChange(of: store.entries.count) { diskUsage = store.diskUsageBytes() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            trusted = store.canPaste
+            refreshStatus()
         }
         .alert("清理 \(store.entries.count - favorites) 条记录？", isPresented: $confirmClear) {
             Button("取消", role: .cancel) {}
-            Button("清理", role: .destructive) { store.clearNonFavorites() }
+            Button("清理", role: .destructive) {
+                store.clearNonFavorites()
+                diskUsage = store.diskUsageBytes()
+            }
         } message: {
             Text("所有收藏都会保留。清理后无法撤销。")
+        }
+    }
+
+    private func refreshStatus() {
+        trusted = store.canPaste
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+        diskUsage = store.diskUsageBytes()
+    }
+
+    private func setLaunchAtLogin(_ enabled: Bool) {
+        launchError = nil
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+        } catch {
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+            launchError = "设置失败：请确保应用位于「应用程序」文件夹中。"
+        }
+    }
+
+    private func addCustomExcludedApp() {
+        store.addExcludedApp(newExcludedApp)
+        newExcludedApp = ""
+    }
+
+    private func runningRegularApps() -> [String] {
+        let excluded = Set(store.excludedApps.map { $0.lowercased() })
+        return Array(Set(
+            NSWorkspace.shared.runningApplications
+                .filter { $0.activationPolicy == .regular && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }
+                .compactMap(\.localizedName)
+                .filter { !excluded.contains($0.lowercased()) }
+        )).sorted()
+    }
+}
+
+private struct FlowTags: View {
+    let items: [String]
+    let onRemove: (String) -> Void
+
+    private let columns = [GridItem(.adaptive(minimum: 110), spacing: 6)]
+
+    var body: some View {
+        LazyVGrid(columns: columns, alignment: .leading, spacing: 6) {
+            ForEach(items, id: \.self) { item in
+                HStack(spacing: 4) {
+                    Text(item)
+                        .font(.caption)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Button {
+                        onRemove(item)
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+            }
+        }
+    }
+}
+
+private struct ShortcutRecorderButton: View {
+    @Binding var shortcut: HotKeyShortcut
+    @State private var recording = false
+    @State private var monitor: Any?
+
+    var body: some View {
+        Button {
+            if recording {
+                stopRecording()
+            } else {
+                startRecording()
+            }
+        } label: {
+            Text(recording ? "请按下组合键…" : shortcut.displayString)
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .foregroundStyle(recording ? .white : .primary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(
+                    recording ? Color.accentColor : Color.primary.opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: 6)
+                )
+        }
+        .buttonStyle(.plain)
+        .onDisappear { stopRecording() }
+    }
+
+    private func startRecording() {
+        stopRecording()
+        recording = true
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if Int(event.keyCode) == kVK_Escape {
+                stopRecording()
+                return nil
+            }
+            let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            // Require at least one non-shift modifier so ordinary typing is never hijacked.
+            guard !flags.intersection([.command, .option, .control]).isEmpty else {
+                NSSound.beep()
+                return nil
+            }
+            let carbonMods = HotKeyShortcut.carbonModifiers(from: flags)
+            shortcut = HotKeyShortcut(keyCode: UInt32(event.keyCode), carbonModifiers: carbonMods)
+            stopRecording()
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        recording = false
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
         }
     }
 }

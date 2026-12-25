@@ -6,6 +6,11 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     var kind: ClipboardEntryKind
     var text: String?
     var imageData: Data?
+    var imageFileName: String?
+    var imageWidth: Int?
+    var imageHeight: Int?
+    var imageByteCount: Int?
+    var imageHash: String?
     var fileURLs: [URL]
     var colorHex: String?
     var sourceApp: String?
@@ -17,6 +22,11 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         kind: ClipboardEntryKind,
         text: String? = nil,
         imageData: Data? = nil,
+        imageFileName: String? = nil,
+        imageWidth: Int? = nil,
+        imageHeight: Int? = nil,
+        imageByteCount: Int? = nil,
+        imageHash: String? = nil,
         fileURLs: [URL] = [],
         colorHex: String? = nil,
         sourceApp: String? = nil,
@@ -27,6 +37,11 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         self.kind = kind
         self.text = text
         self.imageData = imageData
+        self.imageFileName = imageFileName
+        self.imageWidth = imageWidth
+        self.imageHeight = imageHeight
+        self.imageByteCount = imageByteCount
+        self.imageHash = imageHash
         self.fileURLs = fileURLs
         self.colorHex = colorHex
         self.sourceApp = sourceApp
@@ -37,13 +52,11 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     var preview: String {
         switch kind {
         case .text:
-            let collapsed = (text ?? "")
-                .replacingOccurrences(of: "\n", with: " ")
-                .replacingOccurrences(of: "\t", with: " ")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let collapsed = (text ?? "").clipStackCollapsed
             return collapsed.isEmpty ? "空文本" : collapsed
         case .image:
-            return "图片 \(imageSizeDescription)"
+            let desc = imageSizeDescription
+            return desc.isEmpty ? "图片" : "图片 \(desc)"
         case .file:
             return fileURLs.map(\.lastPathComponent).joined(separator: ", ")
         case .color:
@@ -69,7 +82,7 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         case .text:
             return (text ?? "").utf8.count
         case .image:
-            return imageData?.count ?? 0
+            return imageByteCount ?? imageData?.count ?? 0
         case .file:
             return fileURLs.reduce(0) { total, url in
                 let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
@@ -81,8 +94,17 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     }
 
     var image: NSImage? {
-        guard let imageData else { return nil }
-        return NSImage(data: imageData)
+        resolveImage(from: .shared)
+    }
+
+    func resolveImage(from storage: ClipboardStorage) -> NSImage? {
+        if let imageFileName, let loaded = storage.loadImage(fileName: imageFileName) {
+            return loaded
+        }
+        if let imageData {
+            return NSImage(data: imageData)
+        }
+        return nil
     }
 
     var duplicateKey: String {
@@ -90,7 +112,10 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         case .text:
             return "text:\(text ?? "")"
         case .image:
-            return "image:\(imageData?.base64EncodedString().prefix(120) ?? ""):\(imageData?.count ?? 0)"
+            if let imageHash, !imageHash.isEmpty {
+                return "image:\(imageHash)"
+            }
+            return "image:\(imageData?.base64EncodedString().prefix(120) ?? ""):\(byteCount)"
         case .file:
             return "file:\(fileURLs.map(\.path).joined(separator: "|"))"
         case .color:
@@ -117,6 +142,9 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     }
 
     private var imageSizeDescription: String {
+        if let imageWidth, let imageHeight, imageWidth > 0, imageHeight > 0 {
+            return "\(imageWidth)x\(imageHeight)"
+        }
         guard let image else { return "" }
         let size = image.size
         return "\(Int(size.width))x\(Int(size.height))"
@@ -189,6 +217,11 @@ extension ClipboardEntry {
         kind = try container.decodeIfPresent(ClipboardEntryKind.self, forKey: .kind) ?? .text
         text = try container.decodeIfPresent(String.self, forKey: .text)
         imageData = try container.decodeIfPresent(Data.self, forKey: .imageData)
+        imageFileName = try container.decodeIfPresent(String.self, forKey: .imageFileName)
+        imageWidth = try container.decodeIfPresent(Int.self, forKey: .imageWidth)
+        imageHeight = try container.decodeIfPresent(Int.self, forKey: .imageHeight)
+        imageByteCount = try container.decodeIfPresent(Int.self, forKey: .imageByteCount)
+        imageHash = try container.decodeIfPresent(String.self, forKey: .imageHash)
         fileURLs = try container.decodeIfPresent([URL].self, forKey: .fileURLs) ?? []
         colorHex = try container.decodeIfPresent(String.self, forKey: .colorHex)
         sourceApp = try container.decodeIfPresent(String.self, forKey: .sourceApp)

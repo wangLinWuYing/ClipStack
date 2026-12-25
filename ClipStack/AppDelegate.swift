@@ -9,8 +9,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        hotKeyCenter = HotKeyCenter { [weak self] in self?.windows.toggleQuick() }
-        store.hotKeyRegistered = hotKeyCenter?.register() == true
+        let center = HotKeyCenter(shortcut: store.hotKeyShortcut) { [weak self] in
+            self?.windows.toggleQuick()
+        }
+        hotKeyCenter = center
+        store.hotKeyRegistered = center.register()
+        store.onHotKeyChange = { [weak center] shortcut in
+            center?.register(shortcut: shortcut) == true
+        }
         configureMenuBar()
         store.startMonitoring()
         DispatchQueue.main.async { [weak self] in self?.showLibrary() }
