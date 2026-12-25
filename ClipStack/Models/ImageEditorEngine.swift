@@ -48,7 +48,11 @@ enum ImageEditorEngine {
             height: max(1, floor(clamped.height * CGFloat(cgImage.height)))
         )
         guard let cropped = cgImage.cropping(to: pixelRect) else { return nil }
-        return NSImage(cgImage: cropped, size: NSSize(width: cropped.width, height: cropped.height))
+        let logicalSize = NSSize(
+            width: max(1, round(image.size.width * clamped.width)),
+            height: max(1, round(image.size.height * clamped.height))
+        )
+        return NSImage(cgImage: cropped, size: logicalSize)
     }
 
     private static func applyRegionFilter(
@@ -76,7 +80,7 @@ enum ImageEditorEngine {
         let region = filteredCI.cropped(to: ciRect)
         let composited = region.composited(over: baseCI)
         guard let outputCG = ciContext.createCGImage(composited, from: baseCI.extent) else { return nil }
-        return NSImage(cgImage: outputCG, size: NSSize(width: outputCG.width, height: outputCG.height))
+        return NSImage(cgImage: outputCG, size: image.size)
     }
 
     private static func cgImage(from image: NSImage) -> CGImage? {
