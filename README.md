@@ -6,7 +6,7 @@
 
 <p align="center">
   一款轻量、隐私、键盘优先的 macOS 原生剪贴板历史管理工具。<br/>
-  基于 SwiftUI + AppKit + Carbon + Vision + CoreImage + AppIntents + SQLite3 (FTS5) 构建，<strong>零第三方依赖</strong>，纯本地存储。
+  基于 SwiftUI + AppKit + WidgetKit + Carbon + Vision + CoreImage + AppIntents + SQLite3 (FTS5) 构建，<strong>零第三方依赖</strong>，纯本地存储。
 </p>
 
 <p align="center">
@@ -41,6 +41,13 @@
   <img src="docs/screenshots/diff-preview.png" alt="ClipStack 双条目 Diff 文本对比" width="880" />
 </p>
 
+### 存储空间与使用洞察（v2.0 Insights）
+本地离线可视化分析截图/SQLite/富文本空间分布与最常复制来源应用，支持「大截图一键瘦身」、孤儿缓存清理与 SQLite `VACUUM` 碎片回收：
+
+<p align="center">
+  <img src="docs/screenshots/insights.png" alt="ClipStack 存储空间与使用洞察" width="680" />
+</p>
+
 ### 悬浮快速粘贴面板 & 顺序粘贴栈
 全局快捷键随时呼出，`1–9` 键盘直达粘贴，按 `Tab` 展开/收起迷你预览抽屉；开启「粘贴栈」连续复制多段内容，直接用全局快捷键 `⌘⇧B` 盲打按序粘贴：
 
@@ -68,17 +75,20 @@
   - 截图自动调用 `Vision` 离线识别中英文文字（OCR）与二维码/条码内容，内置纯原生 `CoreImage/CoreGraphics` **马赛克打码、高斯模糊与快速裁剪编辑器**（支持撤销与复制/覆盖保存），支持 1:1 原始像素缩放、另存为 PNG/JPEG 以及超大截图压缩保护。
 - **网页链接 / 文件 / 多格式色值**：自动净化链接里的 `utm_*` / `spm` / `fbclid` 等跟踪参数并支持一键打开；文件支持访达定位与 `Space` 原生 Quick Look；色值一键复制 `HEX` / `RGB` / `HSL` / `SwiftUI` / `NSColor`。
 
-### 2. 极速键盘流、Pinboards 与高效粘贴
-- **双模式窗口、Tab 预览抽屉与主题定制**：毛玻璃悬浮快速粘贴面板（默认 `⌘⇧V`，支持「屏幕居中 / 跟随鼠标光标附近」与 `Tab` 展开迷你预览抽屉）+ 双栏历史管理窗口；支持外观主题（跟随系统/浅色/深色）、5 种强调色、标准/紧凑密度，全局操作配有极简毛玻璃 HUD 浮层提示与可选系统音效反馈。
+### 2. 极速键盘流、`⌘K` 动作面板、屏幕贴图与桌面小组件
+- **双模式窗口、Tab 预览抽屉与 `⌘K` 命令动作面板**：毛玻璃悬浮快速粘贴面板（默认 `⌘⇧V`，支持「屏幕居中 / 跟随鼠标光标附近」与 `Tab` 展开迷你预览抽屉）+ 双栏历史管理窗口；任意界面按 `⌘K` 呼出 Raycast 风格命令面板，模糊搜索执行粘贴、贴图、OCR、加密、文本转换与脚本管道；首次启动自带 3 步原生引导页。
+- **贴在屏幕上（Pin to Screen 置顶浮窗）**：任意截图、代码片段、文本或色值卡片均可一键贴为系统级置顶悬浮窗（支持多窗并存、透明度 +/- 调节、拖拽缩放、快捷复制与 `Esc`/双击关闭）。
+- **macOS 桌面 / 通知中心小组件（WidgetKit）**：内置原生 `ClipStackWidgetExtension`（支持 Small / Medium / Large 尺寸），在桌面与通知中心实时展示最近剪贴板记录，点击条目通过 `clipstack://copy?id=` 静默复制并弹出毛玻璃 HUD 反馈。
 - **顺序粘贴栈（Paste Stack）**：开启录制后连续复制多条记录自动入栈，支持 FIFO/LIFO 切换，通过全局快捷键（默认 `⌘⇧B`）无需打开面板即可盲打按序粘贴。
 - **自定义分组标签栏（Pinboards）、动态短语 & 原地自动展开**：为条目设置触发别名与分组标签，在历史窗口顶部自动生成可一键切换（`⌘1–5`）的分组标签栏；支持 `{{date}}`、`{{time}}`、`{{datetime}}`、`{{uuid}}`、`{{clipboard}}` 动态占位符，并可选开启**全局短语原地自动展开**（在任意应用输入 `;email` + 空格即自动替换）。
 - **极客搜索语法、批量多选 & 拖拽输出**：搜索框支持 `app:xcode`、`type:image`、`group:swift`、`is:fav`、`is:locked`、`is:burn`、`has:ocr`、`has:qr` 组合过滤；支持 `⌘` / `⇧` 多选合并粘贴/Diff 对比、`⌘D` 收藏、`⌘⌫` 删除、悬停多行预览与拖拽输出。
 
-### 3. 隐私防护与万条级 SQLite 底座
+### 3. 隐私防护、存储空间洞察与万条级 SQLite 底座
+- **存储空间洞察与一键瘦身（Insights）**：独立洞察窗口可视化展示总磁盘占用、截图/SQLite/富文本占比、最常复制来源应用柱状图与 Top 10 最大截图排行，支持一键压缩历史大截图、扫描清理孤儿文件并执行 SQLite `WAL checkpoint + VACUUM`。
 - **SQLite3 + FTS5 增量引擎**：基于 macOS 内置 `libsqlite3` 实现 O(1) 增量事务写入与毫秒级检索（最高 10,000 条），配合 `ImageIO` 缩略图降采样缓存保持极低内存占用。
 - **Touch ID 加密保险箱 & 隐私防火墙**：支持将敏感收藏用 **AES-256-GCM** 加密落盘（明文不落盘、**Touch ID / 系统密码**解锁、粘贴后 30 秒自动清空剪贴板）与**阅后即焚**；配合密码管理器 `Concealed` / `Transient` 过滤、应用黑名单、可自定义正则的 **Secret Guard**、URL 跟踪参数净化与隐身暂停监听。
 - **开放联动、Shell 脚本管道与可选本地 AI**：
-  - 原生 `AppIntents` 快捷指令集成 + `clipstack://` URL Scheme（`open` / `quick` / `search?q=` / `paste-next` / `pause?minutes=` / `resume` / `settings`）；
+  - 原生 `AppIntents` 快捷指令集成 + `clipstack://` URL Scheme（`open` / `quick` / `search?q=` / `copy?id=` / `insights` / `paste-next` / `pause?minutes=` / `resume` / `settings`）；
   - 内置**自定义 Shell / CLI 转换脚本管道**（stdin/stdout 接入 `sort`/`jq`/自定义脚本）以及可选开启的纯 `URLSession` 本地 **Ollama** / OpenAI-compatible AI 快捷处理（默认关闭）；
   - 支持 iCloud Drive / 文件夹透明 JSON 短语同步、JSON 备份导入导出、按天自动过期清理、开机自启、GitHub Releases 在线检查更新与完整中英双语界面。
 
@@ -97,6 +107,7 @@
 | `1` – `9` | 快速粘贴对应序号的记录（未编辑搜索框时） |
 | `Space` | 快速预览图片 / 文件（双栏历史窗口中未编辑搜索框时） |
 | `Tab` | 展开 / 收起快速面板右侧迷你预览抽屉 |
+| `⌘ K` | 打开命令动作面板（Action Palette，模糊搜索全部动作） |
 | `⌘ D` | 收藏 / 取消收藏当前选中项 |
 | `⌘ ⌫` | 删除当前选中项（未编辑搜索框时） |
 | `⌘ 1` – `5` | 切换双栏窗口顶部分组标签栏（Pinboards） |
@@ -163,21 +174,31 @@ ClipStack/
 │   ├── QuickLookCoordinator.swift  # 原生 QLPreviewPanel 快速预览协调器
 │   ├── SnippetSyncManager.swift    # iCloud Drive / 文件夹透明 JSON 短语双向同步
 │   ├── ClipStackIntents.swift      # 原生 AppIntents（macOS 快捷指令集成）
+│   ├── StorageInsights.swift       # 存储空间统计、孤儿文件扫描与 Top 来源分析
+│   ├── WidgetSnapshot.swift        # 主应用与 WidgetKit 共享快照模型
 │   ├── UpdateChecker.swift         # 轻量 GitHub Releases 版本更新检查
 │   └── L10n.swift                  # 中英双语本地化切换
 ├── ViewModels/
-│   └── ClipboardStore.swift        # 监听、隐身暂停、隐私过滤、FTS5 检索、过期清理与备份
+│   └── ClipboardStore.swift        # 监听、隐身暂停、隐私过滤、FTS5 检索、大截图瘦身与快照发布
 ├── Views/
-│   ├── ClipboardPanelView.swift    # 快速浮窗与双栏管理主视图（时间分组/多选/筛选/拖拽）
-│   ├── ClipboardPreview.swift      # 右侧预览（编辑/模板/二维码/JWT/时间戳/OCR/多格式色值）
-│   ├── PanelSearch.swift           # 自定义 NSTextField 搜索框与键盘/IME/Space 交互
-│   └── ClipStackSettings.swift     # 语言、自启、OCR、热键、黑名单、SQLite 存储、同步与更新
+│   ├── ClipboardPanelView.swift    # 快速浮窗与双栏管理主视图（时间分组/多选/筛选/⌘K 动作面板）
+│   ├── ClipboardPreview.swift      # 右侧预览（编辑/模板/二维码/JWT/时间戳/OCR/打码裁剪/贴图）
+│   ├── InsightsView.swift          # 存储空间与使用洞察窗口（一键瘦身与 SQLite VACUUM）
+│   ├── PinWindowController.swift   # 贴在屏幕上（Pin to Screen）多窗口置顶悬浮管理器
+│   ├── ActionPaletteView.swift     # Raycast 风格 ⌘K 模糊搜索命令面板
+│   ├── OnboardingView.swift        # 首次启动 3 步原生引导页
+│   ├── ImageEditorSheet.swift      # 截图马赛克打码 / 高斯模糊 / 交互裁剪编辑器
+│   ├── PanelSearch.swift           # 自定义 NSTextField 搜索框与键盘/IME/Space/Tab/⌘K 交互
+│   └── ClipStackSettings.swift     # 语言、自启、OCR、热键、隐私、保险箱、脚本、AI 与更新
 └── Resources/
     ├── AppIcon.icns
     ├── AppIcon-1024.png
     └── AppIcon.iconset/
+ClipStackWidget/
+├── ClipStackWidget.swift           # macOS WidgetKit 桌面 / 通知中心小组件（Small/Medium/Large）
+└── Info.plist
 ClipStackTests/
-└── ClipStackTests.swift            # 20 项覆盖存储、FTS5、隐私、同步、OCR/QR、转换等单元测试
+└── ClipStackTests.swift            # 37 项覆盖存储、FTS5、洞察瘦身、小组件、保险箱、OCR/QR 等单元测试
 packaging/
 └── homebrew/clipstack.rb           # Homebrew Cask 打包模板
 ```

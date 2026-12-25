@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 
 struct ClipStackSettings: View {
     @ObservedObject var store: ClipboardStore
+    var openInsights: (() -> Void)? = nil
+    var openOnboarding: (() -> Void)? = nil
     @State private var confirmClear = false
     @State private var trusted = false
     @State private var launchAtLogin = false
@@ -131,6 +133,7 @@ struct ClipStackSettings: View {
                 LabeledContent(L10n.text("快速粘贴（未编辑搜索框时）", en: "Quick Paste (when not typing)"), value: "1 – 9")
                 LabeledContent(L10n.text("快速预览图片/文件（历史窗口）", en: "Quick Look Image/File"), value: "Space")
                 LabeledContent(L10n.text("快速面板预览抽屉", en: "Quick Panel Preview Drawer"), value: "Tab")
+                LabeledContent(L10n.text("打开命令动作面板（Action Palette）", en: "Open Action Palette"), value: "⌘ K")
                 LabeledContent(L10n.text("收藏 / 取消收藏选中项", en: "Toggle Favorite"), value: "⌘ D")
                 LabeledContent(L10n.text("删除选中项（未编辑搜索框时）", en: "Delete Selected Item"), value: "⌘ ⌫")
                 LabeledContent(L10n.text("切换自定义分组标签栏", en: "Switch Pinboard Groups"), value: "⌘ 1 – 5")
@@ -286,12 +289,15 @@ struct ClipStackSettings: View {
                     HStack(spacing: 10) {
                         Text(ByteCountFormatter.string(fromByteCount: diskUsage, countStyle: .file))
                             .foregroundStyle(.secondary)
-                        Button("在访达中显示") {
+                        if let openInsights {
+                            Button(L10n.text("存储洞察与瘦身…", en: "Storage Insights…"), action: openInsights)
+                        }
+                        Button(L10n.text("在访达中显示", en: "Show in Finder")) {
                             NSWorkspace.shared.activateFileViewerSelecting([store.storage.baseDirectory])
                         }
                     }
                 } label: {
-                    Text("本地存储占用")
+                    Text(L10n.text("本地存储占用", en: "Local Disk Usage"))
                 }
 
                 HStack(spacing: 10) {
@@ -423,6 +429,11 @@ struct ClipStackSettings: View {
 
             Section(L10n.text("关于与更新", en: "About & Updates")) {
                 LabeledContent(L10n.text("当前版本", en: "Current Version"), value: "v\(UpdateChecker.currentAppVersion)")
+                if let openOnboarding {
+                    LabeledContent(L10n.text("首次使用引导", en: "Onboarding Guide")) {
+                        Button(L10n.text("重新查看引导…", en: "Open Onboarding…"), action: openOnboarding)
+                    }
+                }
                 HStack {
                     updateStatusView
                     Spacer()

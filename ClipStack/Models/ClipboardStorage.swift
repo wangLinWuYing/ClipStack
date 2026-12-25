@@ -124,7 +124,8 @@ final class ClipboardStorage {
     static func optimizeImageData(
         _ pngData: Data,
         maxDimension: Int,
-        compressLarge: Bool
+        compressLarge: Bool,
+        jpegThresholdBytes: Int = 1_500_000
     ) -> (data: Data, fileExtension: String, width: Int, height: Int) {
         var workingImage = NSImage(data: pngData)
         var width = Int(workingImage?.size.width ?? 0)
@@ -146,12 +147,12 @@ final class ClipboardStorage {
             }
         }
 
-        // Even if dimensions are within limit, compress very large (>1.5MB) images to JPEG when enabled.
-        if compressLarge, pngData.count > 1_500_000,
+        // Even if dimensions are within limit, compress large images (> jpegThresholdBytes) to JPEG when enabled.
+        if compressLarge, pngData.count >= jpegThresholdBytes,
            let img = workingImage,
            let tiff = img.tiffRepresentation,
            let bitmap = NSBitmapImageRep(data: tiff),
-           let jpg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.86]),
+           let jpg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.85]),
            jpg.count < pngData.count {
             return (jpg, "jpg", width, height)
         }

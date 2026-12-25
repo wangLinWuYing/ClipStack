@@ -75,6 +75,7 @@ struct ClipboardPreview: View {
     var onToggleBurn: (() -> Void)? = nil
     var onCopyImage: ((NSImage) -> Void)? = nil
     var onUpdateImage: ((NSImage) -> Void)? = nil
+    var onPin: (() -> Void)? = nil
 
     @State private var copiedTag: String?
     @State private var editingSnippet = false
@@ -230,43 +231,7 @@ struct ClipboardPreview: View {
 
                 if entry.kind == .image {
                     Button(action: runOCR) {
-                        if !entry.detectedBarcodes.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("识别到二维码 / 条码", systemImage: "qrcode.viewfinder")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    ForEach(entry.detectedBarcodes, id: \.self) { payload in
-                        HStack(spacing: 8) {
-                            Text(verbatim: payload)
-                                .font(.system(size: 12.5, design: .monospaced))
-                                .textSelection(.enabled)
-                                .lineLimit(2)
-                            Spacer()
-                            if let url = TextTransformer.detectURL(in: payload) {
-                                Button {
-                                    NSWorkspace.shared.open(url)
-                                } label: {
-                                    Image(systemName: "arrow.up.right.square")
-                                }
-                                .buttonStyle(.borderless)
-                                .help("在浏览器打开")
-                            }
-                            Button {
-                                copyText(payload)
-                                flashCopied("二维码内容")
-                            } label: {
-                                Image(systemName: "doc.on.doc")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("复制二维码内容")
-                        }
-                    }
-                }
-                .padding(12)
-                .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-
-            if isRunningOCR {
+                        if isRunningOCR {
                             ProgressView().controlSize(.small)
                                 .frame(width: 26, height: 28)
                         } else {
@@ -276,7 +241,16 @@ struct ClipboardPreview: View {
                         }
                     }
                     .disabled(isRunningOCR)
-                    .help(entry.ocrText == nil ? "识别图片中的文字（OCR）" : "重新识别图片文字")
+                    .help(entry.ocrText == nil ? L10n.text("识别图片中的文字（OCR）", en: "Recognize Text (OCR)") : L10n.text("重新识别图片文字", en: "Re-run OCR"))
+                }
+
+                if let onPin, !entry.isLocked {
+                    Button(action: onPin) {
+                        Image(systemName: "pin")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 26, height: 28)
+                    }
+                    .help(L10n.text("贴在屏幕上（置顶浮窗）", en: "Pin to Screen (Floating Window)"))
                 }
 
                 if !entry.isLocked && (entry.kind == .text || entry.kind == .link || entry.kind == .color), let onLock {

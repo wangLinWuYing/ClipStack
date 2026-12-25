@@ -117,6 +117,12 @@ final class ClipboardDatabase {
         exec("COMMIT;")
     }
 
+    func vacuum() {
+        guard db != nil else { return }
+        exec("PRAGMA wal_checkpoint(TRUNCATE);")
+        exec("VACUUM;")
+    }
+
     /// Queries the FTS5 full-text index for matching entry UUIDs.
     func ftsSearchIDs(query: String) -> Set<UUID>? {
         guard let db else { return nil }

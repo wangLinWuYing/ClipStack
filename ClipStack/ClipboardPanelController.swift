@@ -6,6 +6,8 @@ final class ClipboardPanelController: NSObject {
     private let store: ClipboardStore
     private lazy var library = makeLibrary()
     private lazy var settings = makeSettings()
+    private lazy var insights = makeInsights()
+    private var onboardingWindow: NSWindow?
     private var quick: QuickPanel?
     private var previousApp: NSRunningApplication?
 
@@ -36,6 +38,35 @@ final class ClipboardPanelController: NSObject {
     func showSettings() {
         dismissQuick()
         present(settings)
+    }
+
+    func showInsights() {
+        dismissQuick()
+        present(insights)
+    }
+
+    func showOnboarding() {
+        dismissQuick()
+        if let existing = onboardingWindow {
+            present(existing)
+            return
+        }
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 540, height: 420),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = L10n.text("欢迎使用 ClipStack 2.0", en: "Welcome to ClipStack 2.0")
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: OnboardingView(store: store, onFinish: { [weak self, weak window] in
+            self?.store.onboardingCompleted = true
+            window?.orderOut(nil)
+            self?.showLibrary()
+        }))
+        window.center()
+        onboardingWindow = window
+        present(window)
     }
 
     private func present(_ window: NSWindow) {
@@ -175,6 +206,8 @@ final class ClipboardPanelController: NSObject {
             self?.toggleQuick()
         }, openSettings: { [weak self] in
             self?.showSettings()
+        }, openInsights: { [weak self] in
+            self?.showInsights()
         }, paste: { [weak self] entry, plainText in
             guard let self else { return }
             let destination = self.previousApp
@@ -209,12 +242,27 @@ final class ClipboardPanelController: NSObject {
     }
 
     private func makeSettings() -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 640),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 660),
                               styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        window.title = "ClipStack 设置"
+        window.title = L10n.text("ClipStack 设置", en: "ClipStack Settings")
         window.contentMinSize = NSSize(width: 480, height: 520)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: ClipStackSettings(store: store))
+        window.contentView = NSHostingView(rootView: ClipStackSettings(
+            store: store,
+            openInsights: { [weak self] in self?.showInsights() },
+            openOnboarding: { [weak self] in self?.showOnboarding() }
+        ))
+        window.center()
+        return window
+    }
+
+    private func makeInsights() -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 580),
+                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.title = L10n.text("ClipStack 存储与使用洞察", en: "ClipStack Insights")
+        window.contentMinSize = NSSize(width: 600, height: 480)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: InsightsView(store: store))
         window.center()
         return window
     }

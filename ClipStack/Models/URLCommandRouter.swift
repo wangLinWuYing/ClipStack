@@ -4,10 +4,12 @@ enum URLCommand: Equatable {
     case openLibrary
     case toggleQuick
     case search(String)
+    case copyEntry(UUID)
     case pasteNextStack
     case pause(minutes: Int?)
     case resume
     case openSettings
+    case openInsights
 
     static func parse(_ url: URL) -> URLCommand? {
         guard url.scheme?.lowercased() == "clipstack" else { return nil }
@@ -25,6 +27,12 @@ enum URLCommand: Equatable {
         case "search":
             let q = queryItems.first(where: { $0.name == "q" || $0.name == "query" })?.value ?? ""
             return .search(q)
+        case "copy":
+            guard let idStr = queryItems.first(where: { $0.name == "id" })?.value,
+                  let id = UUID(uuidString: idStr) else { return nil }
+            return .copyEntry(id)
+        case "insights":
+            return .openInsights
         case "paste-next", "stack-next":
             return .pasteNextStack
         case "pause":

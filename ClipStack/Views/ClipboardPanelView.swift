@@ -8,6 +8,7 @@ struct ClipboardPanelView: View {
     let openLibrary: () -> Void
     let openQuick: () -> Void
     let openSettings: () -> Void
+    var openInsights: () -> Void = {}
     let paste: (ClipboardEntry, Bool) -> Void
     let pasteRaw: (String) -> Void
     let pasteNextStack: () -> Void
@@ -24,6 +25,7 @@ struct ClipboardPanelView: View {
     @State private var multiSelectMode = false
     @State private var diffPair: (ClipboardEntry, ClipboardEntry)?
     @State private var showQuickPreview = false
+    @State private var showActionPalette = false
     @State private var copiedID: UUID?
     @State private var canPaste = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -122,7 +124,12 @@ struct ClipboardPanelView: View {
                                     onRemoveLock: { await store.removeLockWithAuth(selected) },
                                     onToggleBurn: { store.toggleBurnAfterPaste(selected) },
                                     onCopyImage: { edited in store.copyImage(edited) },
-                                    onUpdateImage: { edited in store.updateImage(selected, newImage: edited) }
+                                    onUpdateImage: { edited in store.updateImage(selected, newImage: edited) },
+                                    onPin: {
+                                        PinWindowController.shared.pin(selected, storage: store.storage) {
+                                            store.copy(selected)
+                                        }
+                                    }
                                 )
                                 .id(selected.id)
                                 .transition(.opacity)
@@ -153,6 +160,15 @@ struct ClipboardPanelView: View {
             if quick {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .strokeBorder(.white.opacity(0.24), lineWidth: 1).allowsHitTesting(false)
+            }
+        }
+        .overlay {
+            if showActionPalette, let selected {
+                ActionPaletteView(
+                    actions: buildPaletteActions(for: selected),
+                    tint: tint,
+                    onDismiss: { showActionPalette = false }
+                )
             }
         }
         .tint(tint)
@@ -355,6 +371,10 @@ struct ClipboardPanelView: View {
                     .font(.system(size: 15))
                     .help(store.isStackRecording ? L10n.text("停止粘贴栈录制", en: "Stop Paste Stack") : L10n.text("开启粘贴栈录制（连续复制并依次粘贴）", en: "Start Paste Stack Recording"))
 
+                    Button(action: openInsights) { Image(systemName: "chart.bar.xaxis") }
+                        .buttonStyle(.borderless).foregroundStyle(.secondary)
+                        .font(.system(size: 15)).help(L10n.text("存储与使用洞察", en: "Storage Insights"))
+
                     Button(action: openSettings) { Image(systemName: "gearshape") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
                         .font(.system(size: 16)).help(L10n.text("设置  ⌘,", en: "Settings  ⌘,"))
@@ -400,6 +420,10 @@ struct ClipboardPanelView: View {
                 }, toggleQuickPreview: {
                     showQuickPreview.toggle()
                     onQuickPreviewToggle?(showQuickPreview)
+                }, openActionPalette: {
+                    if !entries.isEmpty {
+                        showActionPalette.toggle()
+                    }
                 })
                 .frame(minWidth: 80, maxWidth: .infinity)
                 .frame(height: quick ? 27 : 21)
@@ -670,6 +694,13 @@ struct ClipboardPanelView: View {
                         QuickLookCoordinator.shared.togglePreview(for: entry, storage: store.storage)
                     }
                 }
+                if !entry.isLocked {
+                    Button(L10n.text("贴在屏幕上（置顶浮窗）", en: "Pin to Screen (Floating)")) {
+                        PinWindowController.shared.pin(entry, storage: store.storage) {
+                            store.copy(entry)
+                        }
+                    }
+                }
                 if entry.kind == .image {
                     Button(entry.ocrText == nil ? L10n.text("识别图片文字（OCR）", en: "Recognize Text (OCR)") : L10n.text("重新识别图片文字", en: "Re-run OCR")) {
                         store.runOCR(for: entry)
@@ -797,6 +828,13 @@ struct ClipboardPanelView: View {
                     }
                     .help(entry.isFavorite ? L10n.text("取消收藏", en: "Unfavorite") : L10n.text("收藏", en: "Favorite"))
                 }
+                Button { showActionPalette = true } label: {
+                    HStack(spacing: 4) {
+                        Text(L10n.text("动作", en: "Actions"))
+                        KeyCap(label: "⌘ K")
+                    }
+                }
+                .help(L10n.text("打开命令动作面板（⌘K）", en: "Open Action Palette (⌘K)"))
                 Button { copy(entry) } label: {
                     Label(
                         copiedID == entry.id ? L10n.text("已复制", en: "Copied") : L10n.text("复制", en: "Copy"),
@@ -820,6 +858,186 @@ struct ClipboardPanelView: View {
         .padding(.horizontal, quick ? 20 : 22)
         .frame(height: quick ? 52 : 56)
         .frame(maxWidth: .infinity)
+    }
+
+    private func buildPaletteActions(for entry: ClipboardEntry) -> [PaletteActionItem] {
+        var items: [PaletteActionItem] = [
+            PaletteActionItem(
+                id: "paste",
+                title: canPaste ? L10n.text("粘贴到上一个应用", en: "Paste into Previous App") : L10n.text("复制并返回", en: "Copy & Return"),
+                icon: "return",
+                shortcut: "↩",
+                keywords: "paste apply insert"
+            ) { paste(entry, false) },
+            PaletteActionItem(
+                id: "paste-plain",
+                title: L10n.text("纯文本粘贴", en: "Paste as Plain Text"),
+                icon: "text.alignleft",
+                shortcut: "⇧↩",
+                keywords: "plain text strip format"
+            ) { paste(entry, true) },
+            PaletteActionItem(
+                id: "copy",
+                title: L10n.text("仅复制到剪贴板", en: "Copy to Clipboard"),
+                icon: "doc.on.doc",
+                keywords: "copy clipboard"
+            ) { copy(entry) }
+        ]
+
+        if !entry.isLocked {
+            items.append(PaletteActionItem(
+                id: "pin",
+                title: L10n.text("贴在屏幕上（置顶浮窗）", en: "Pin to Screen (Floating Window)"),
+                subtitle: L10n.text("保持置顶，支持透明度调节与拖拽", en: "Always-on-top floating window"),
+                icon: "pin.fill",
+                keywords: "pin float sticky snipaste screen"
+            ) {
+                PinWindowController.shared.pin(entry, storage: store.storage) {
+                    store.copy(entry)
+                }
+            })
+        }
+
+        if QuickLookCoordinator.shared.canPreview(entry, storage: store.storage) {
+            items.append(PaletteActionItem(
+                id: "quicklook",
+                title: L10n.text("快速预览（Quick Look）", en: "Quick Look Preview"),
+                icon: "eye",
+                shortcut: "Space",
+                keywords: "preview quicklook space"
+            ) {
+                QuickLookCoordinator.shared.togglePreview(for: entry, storage: store.storage)
+            })
+        }
+
+        if let url = entry.url {
+            items.append(PaletteActionItem(
+                id: "open-url",
+                title: L10n.text("在浏览器中打开链接", en: "Open Link in Browser"),
+                subtitle: url.absoluteString,
+                icon: "safari",
+                keywords: "open url link browser safari"
+            ) {
+                NSWorkspace.shared.open(url)
+            })
+        }
+
+        if entry.kind == .image {
+            items.append(PaletteActionItem(
+                id: "ocr",
+                title: entry.ocrText == nil ? L10n.text("离线识别图片文字（OCR）", en: "Recognize Image Text (OCR)") : L10n.text("重新识别图片文字（OCR）", en: "Re-run OCR"),
+                icon: "text.viewfinder",
+                keywords: "ocr vision text scan qr"
+            ) {
+                store.runOCR(for: entry)
+            })
+        }
+
+        items.append(PaletteActionItem(
+            id: "favorite",
+            title: entry.isFavorite ? L10n.text("取消收藏", en: "Remove from Favorites") : L10n.text("加入收藏", en: "Add to Favorites"),
+            icon: entry.isFavorite ? "star.slash" : "star.fill",
+            shortcut: "⌘D",
+            keywords: "favorite star pinboard"
+        ) {
+            store.toggleFavorite(entry)
+        })
+
+        items.append(PaletteActionItem(
+            id: "stack",
+            title: L10n.text("加入粘贴栈", en: "Add to Paste Stack"),
+            icon: "square.stack.3d.up",
+            keywords: "stack queue fifo lifo"
+        ) {
+            store.enqueueToStack(entry)
+        })
+
+        if !entry.isLocked && (entry.kind == .text || entry.kind == .link || entry.kind == .color) {
+            items.append(PaletteActionItem(
+                id: "vault-lock",
+                title: L10n.text("移入加密保险箱（AES-256 + Touch ID）", en: "Lock in Encrypted Vault"),
+                icon: "lock.shield",
+                keywords: "lock vault encrypt secret touchid"
+            ) {
+                store.lockEntry(entry)
+            })
+        } else if entry.isLocked && store.unlockedVaultTexts[entry.id] != nil {
+            items.append(PaletteActionItem(
+                id: "vault-relock",
+                title: L10n.text("立即重新锁定", en: "Re-lock Vault Entry"),
+                icon: "lock.fill",
+                keywords: "relock lock vault"
+            ) {
+                store.relockEntry(entry.id)
+            })
+        }
+
+        items.append(PaletteActionItem(
+            id: "burn",
+            title: entry.burnAfterPaste ? L10n.text("取消阅后即焚", en: "Disable Burn After Paste") : L10n.text("设为阅后即焚", en: "Set Burn After Paste"),
+            icon: "flame",
+            keywords: "burn once delete auto"
+        ) {
+            store.toggleBurnAfterPaste(entry)
+        })
+
+        if !entry.isLocked, (entry.kind == .text || entry.kind == .link), let text = entry.text, !text.isEmpty {
+            for action in TextTransformer.availableActions(for: text) {
+                items.append(PaletteActionItem(
+                    id: "transform-\(action.id)",
+                    title: "\(L10n.text("转换并复制：", en: "Transform: "))\(action.title)",
+                    icon: action.icon,
+                    keywords: "transform convert json base64 url case trim"
+                ) {
+                    if let transformed = TextTransformer.apply(action, to: text) {
+                        store.copyRawString(transformed)
+                        copiedID = entry.id
+                    }
+                })
+            }
+            for script in store.customScripts {
+                items.append(PaletteActionItem(
+                    id: "script-\(script.id.uuidString)",
+                    title: "\(L10n.text("脚本管道：", en: "Script: "))\(script.name)",
+                    subtitle: script.command,
+                    icon: "terminal",
+                    keywords: "script shell zsh pipe \(script.command)"
+                ) {
+                    let cmd = script.command
+                    Task {
+                        let out = try? await Task.detached(priority: .userInitiated) {
+                            try CustomScriptRunner.run(command: cmd, input: text)
+                        }.value
+                        if let out {
+                            store.copyRawString(out)
+                            copiedID = entry.id
+                        }
+                    }
+                })
+            }
+        }
+
+        items.append(PaletteActionItem(
+            id: "insights",
+            title: L10n.text("打开存储与使用洞察", en: "Open Storage & Usage Insights"),
+            icon: "chart.bar.xaxis",
+            keywords: "insights stats storage disk vacuum compress"
+        ) {
+            openInsights()
+        })
+
+        items.append(PaletteActionItem(
+            id: "delete",
+            title: L10n.text("删除此记录", en: "Delete Item"),
+            icon: "trash",
+            shortcut: "⌘⌫",
+            keywords: "delete remove trash",
+            isDestructive: true
+        ) {
+            store.delete(entry)
+        })
+
+        return items
     }
 }
 

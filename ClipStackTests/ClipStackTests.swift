@@ -697,4 +697,129 @@ final class ClipStackTests: XCTestCase {
         XCTAssertEqual(Int(cropped!.size.width), 100)
         XCTAssertEqual(Int(cropped!.size.height), 60)
     }
+
+    // MARK: - v2.0.0: Storage Insights, Compression, Widget Snapshot & Action Palette
+
+    func testStorageInsightsAndOrphanCleanupAndVacuum() throws {
+        let e1 = ClipboardEntry(kind: .text, text: "swift build", sourceApp: "Xcode", isFavorite: true)
+        let e2 = ClipboardEntry(kind: .text, text: "git status", sourceApp: "Xcode")
+        let e3 = ClipboardEntry(kind: .link, text: "https://apple.com", sourceApp: "Safari")
+        store.add(e1)
+        store.add(e2)
+        store.add(e3)
+
+        // Write an orphan file into imagesDirectory
+        try FileManager.default.createDirectory(at: store.storage.imagesDirectory, withIntermediateDirectories: true)
+        let orphanURL = store.storage.imagesDirectory.appendingPathComponent("orphan-test.png")
+        try Data(repeating: 0xAB, count: 4096).write(to: orphanURL)
+
+        let report = store.computeStorageInsights()
+        XCTAssertEqual(report.entryCount, 3)
+        XCTAssertEqual(report.favoriteCount, 1)
+        XCTAssertEqual(report.topApps.first?.app, "Xcode")
+        XCTAssertEqual(report.topApps.first?.count, 2)
+        XCTAssertEqual(report.orphanFileCount, 1)
+        XCTAssertEqual(report.orphanBytes, 4096)
+
+        let cleaned = store.cleanOrphanFilesAndVacuum()
+        XCTAssertEqual(cleaned.removedFiles, 1)
+        XCTAssertGreaterThanOrEqual(cleaned.reclaimedBytes, 4096)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphanURL.path))
+        XCTAssertEqual(store.computeStorageInsights().orphanFileCount, 0)
+    }
+
+    func testCompressLargeStoredImages() throws {
+        // Generate a noisy 400x400 PNG so downscale/compression achieves real disk savings
+        let width = 400
+        let height = 400
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: width,
+            pixelsHigh: height,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ), let raw = rep.bitmapData else {
+            XCTFail("Failed to allocate bitmap")
+            return
+        }
+        var seed: UInt64 = 0x1234_5678_9ABC_DEF0
+        for y in 0..<height {
+            for x in 0..<width {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                let offset = y * rep.bytesPerRow + x * 4
+                raw[offset] = UInt8((seed >> 16) & 0xFF)
+                raw[offset + 1] = UInt8((seed >> 24) & 0xFF)
+                raw[offset + 2] = UInt8((seed >> 32) & 0xFF)
+                raw[offset + 3] = 255
+            }
+        }
+        guard let pngData = rep.representation(using: .png, properties: [:]) else {
+            XCTFail("Failed to encode PNG")
+            return
+        }
+
+        let entryID = UUID()
+        let fileName = store.storage.saveImageData(pngData, for: entryID, fileExtension: "png")
+        XCTAssertNotNil(fileName)
+        let entry = ClipboardEntry(
+            id: entryID,
+            kind: .image,
+            imageFileName: fileName,
+            imageWidth: width,
+            imageHeight: height,
+            imageByteCount: pngData.count,
+            imageHash: ClipboardStorage.sha256Hex(for: pngData),
+            sourceApp: "Screenshot"
+        )
+        store.add(entry)
+
+        let beforeReport = store.computeStorageInsights()
+        XCTAssertEqual(beforeReport.largestImages.count, 1)
+
+        let result = store.compressLargeStoredImages(minBytes: 1024, maxDimension: 200)
+        XCTAssertEqual(result.compressedCount, 1)
+        XCTAssertGreaterThan(result.savedBytes, 0)
+        XCTAssertLessThan(store.entries.first?.imageByteCount ?? pngData.count, pngData.count)
+    }
+
+    func testWidgetSnapshotAndURLCommandsV2() throws {
+        let id = UUID()
+        let item = WidgetClipItem(
+            id: id,
+            kindRaw: "text",
+            preview: "Hello Widget 2.0",
+            sourceApp: "Notes",
+            alias: "hi",
+            colorHex: nil,
+            isFavorite: true,
+            createdAt: Date(timeIntervalSince1970: 1_750_000_000)
+        )
+        let snapshot = WidgetSnapshot(updatedAt: Date(timeIntervalSince1970: 1_750_000_100), totalCount: 42, items: [item])
+        let tmpURL = tempDir.appendingPathComponent("widget-snapshot-test.json")
+        snapshot.save(to: tmpURL)
+
+        let loaded = WidgetSnapshot.load(from: tmpURL)
+        XCTAssertEqual(loaded, snapshot)
+        XCTAssertEqual(URLCommand.parse(item.copyURL), .copyEntry(id))
+        XCTAssertEqual(URLCommand.parse(URL(string: "clipstack://insights")!), .openInsights)
+    }
+
+    func testActionPaletteMatching() {
+        let pinAction = PaletteActionItem(
+            id: "pin",
+            title: "贴在屏幕上（置顶浮窗）",
+            subtitle: "保持置顶，支持透明度调节",
+            icon: "pin.fill",
+            keywords: "pin float sticky snipaste"
+        ) {}
+        XCTAssertTrue(pinAction.matches(""))
+        XCTAssertTrue(pinAction.matches("pin"))
+        XCTAssertTrue(pinAction.matches("snipaste 浮窗"))
+        XCTAssertFalse(pinAction.matches("pin qr"))
+    }
 }

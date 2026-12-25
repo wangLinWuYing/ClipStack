@@ -42,7 +42,16 @@
 		B034 /* SnippetExpander.swift in Sources */ = {isa = PBXBuildFile; fileRef = A034 /* SnippetExpander.swift */; };
 		B035 /* ImageEditorEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = A035 /* ImageEditorEngine.swift */; };
 		B036 /* ImageEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A036 /* ImageEditorSheet.swift */; };
+		B037 /* StorageInsights.swift in Sources */ = {isa = PBXBuildFile; fileRef = A037 /* StorageInsights.swift */; };
+		B038 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A038 /* WidgetSnapshot.swift */; };
+		B039 /* InsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A039 /* InsightsView.swift */; };
+		B040 /* PinWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A040 /* PinWindowController.swift */; };
+		B041 /* ActionPaletteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A041 /* ActionPaletteView.swift */; };
+		B042 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A042 /* OnboardingView.swift */; };
 		B101 /* ClipStackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A101 /* ClipStackTests.swift */; };
+		B201 /* ClipStackWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A201 /* ClipStackWidget.swift */; };
+		B202 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A038 /* WidgetSnapshot.swift */; };
+		B203 /* ClipStackWidgetExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = PROD3 /* ClipStackWidgetExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -53,7 +62,28 @@
 			remoteGlobalIDString = TGT1;
 			remoteInfo = ClipStack;
 		};
+		PROXY2 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = PROJ /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = TGT3;
+			remoteInfo = ClipStackWidgetExtension;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		COPY_PLUGINS /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				B203 /* ClipStackWidgetExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A001 /* ClipStackApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipStackApp.swift; sourceTree = "<group>"; };
@@ -93,8 +123,17 @@
 		A034 /* SnippetExpander.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetExpander.swift; sourceTree = "<group>"; };
 		A035 /* ImageEditorEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageEditorEngine.swift; sourceTree = "<group>"; };
 		A036 /* ImageEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageEditorSheet.swift; sourceTree = "<group>"; };
+		A037 /* StorageInsights.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StorageInsights.swift; sourceTree = "<group>"; };
+		A038 /* WidgetSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshot.swift; sourceTree = "<group>"; };
+		A039 /* InsightsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsightsView.swift; sourceTree = "<group>"; };
+		A040 /* PinWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinWindowController.swift; sourceTree = "<group>"; };
+		A041 /* ActionPaletteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActionPaletteView.swift; sourceTree = "<group>"; };
+		A042 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		A101 /* ClipStackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipStackTests.swift; sourceTree = "<group>"; };
+		A201 /* ClipStackWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipStackWidget.swift; sourceTree = "<group>"; };
+		A202 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		PROD2 /* ClipStackTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ClipStackTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		PROD3 /* ClipStackWidgetExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ClipStackWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -110,6 +149,12 @@
 			files = ();
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FW03 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -117,9 +162,19 @@
 			isa = PBXGroup;
 			children = (
 				MAINGRP,
+				WIDGETGRP,
 				TESTGRP,
 				PRODGRP,
 			);
+			sourceTree = "<group>";
+		};
+		WIDGETGRP = {
+			isa = PBXGroup;
+			children = (
+				A201,
+				A202,
+			);
+			path = ClipStackWidget;
 			sourceTree = "<group>";
 		};
 		TESTGRP = {
@@ -135,6 +190,7 @@
 			children = (
 				PROD,
 				PROD2,
+				PROD3,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -181,6 +237,8 @@
 				A033,
 				A034,
 				A035,
+				A037,
+				A038,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -202,6 +260,10 @@
 				A010,
 				A024,
 				A036,
+				A039,
+				A040,
+				A041,
+				A042,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -216,9 +278,12 @@
 				SRC1,
 				FW01,
 				RES1,
+				COPY_PLUGINS,
 			);
 			buildRules = ();
-			dependencies = ();
+			dependencies = (
+				DEP2,
+			);
 			name = ClipStack;
 			productName = ClipStack;
 			productReference = PROD;
@@ -240,6 +305,20 @@
 			productReference = PROD2;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		TGT3 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CFGLIST3;
+			buildPhases = (
+				SRC3,
+				FW03,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = ClipStackWidgetExtension;
+			productName = ClipStackWidgetExtension;
+			productReference = PROD3;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -256,6 +335,9 @@
 					TGT2 = {
 						CreatedOnToolsVersion = 15.0;
 						TestTargetID = TGT1;
+					};
+					TGT3 = {
+						CreatedOnToolsVersion = 15.0;
 					};
 				};
 			};
@@ -275,6 +357,7 @@
 			targets = (
 				TGT1,
 				TGT2,
+				TGT3,
 			);
 		};
 /* End PBXProject section */
@@ -329,6 +412,12 @@
 				B034,
 				B035,
 				B036,
+				B037,
+				B038,
+				B039,
+				B040,
+				B041,
+				B042,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -340,6 +429,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		SRC3 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B201,
+				B202,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -347,6 +445,11 @@
 			isa = PBXTargetDependency;
 			target = TGT1 /* ClipStack */;
 			targetProxy = PROXY1 /* PBXContainerItemProxy */;
+		};
+		DEP2 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = TGT3 /* ClipStackWidgetExtension */;
+			targetProxy = PROXY2 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -471,7 +574,7 @@
 				CODE_SIGN_ENTITLEMENTS = "";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 20;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -482,7 +585,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.8.1;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.ClipStack;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -496,7 +599,7 @@
 				CODE_SIGN_ENTITLEMENTS = "";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 20;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -507,7 +610,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.8.1;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.ClipStack;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -520,10 +623,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 20;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.8.1;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.ClipStackTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -536,14 +639,64 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 19;
+				CURRENT_PROJECT_VERSION = 20;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.8.1;
+				MARKETING_VERSION = 2.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.ClipStackTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ClipStack.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ClipStack";
+			};
+			name = Release;
+		};
+		TGT3_DEBUG = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 20;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ClipStackWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.local.ClipStack.Widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		TGT3_RELEASE = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 20;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = ClipStackWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.local.ClipStack.Widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
 		};
@@ -573,6 +726,15 @@
 			buildConfigurations = (
 				TGT2_DEBUG,
 				TGT2_RELEASE,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		CFGLIST3 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				TGT3_DEBUG,
+				TGT3_RELEASE,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

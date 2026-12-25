@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import Combine
+import WidgetKit
 
 enum QuickPanelPosition: String, CaseIterable, Identifiable {
     case center
@@ -186,6 +187,11 @@ final class ClipboardStore: ObservableObject {
             defaults.set(snippetTriggerPrefix, forKey: Self.snippetTriggerPrefixKey)
         }
     }
+    @Published var onboardingCompleted: Bool {
+        didSet {
+            defaults.set(onboardingCompleted, forKey: Self.onboardingCompletedKey)
+        }
+    }
     @Published var pendingSearchQuery: String?
     @Published var ignoreSensitivePasteboard: Bool {
         didSet {
@@ -255,6 +261,7 @@ final class ClipboardStore: ObservableObject {
     private static let vaultAutoClearKey = "clipstack.vaultAutoClear.v1"
     private static let enableSnippetExpansionKey = "clipstack.enableSnippetExpansion.v1"
     private static let snippetTriggerPrefixKey = "clipstack.snippetTriggerPrefix.v1"
+    private static let onboardingCompletedKey = "clipstack.onboardingCompleted.v2"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -351,6 +358,7 @@ final class ClipboardStore: ObservableObject {
             ? defaults.integer(forKey: Self.vaultAutoClearKey) : 30
         self.enableSnippetExpansion = defaults.bool(forKey: Self.enableSnippetExpansionKey)
         self.snippetTriggerPrefix = defaults.string(forKey: Self.snippetTriggerPrefixKey) ?? ";"
+        self.onboardingCompleted = defaults.bool(forKey: Self.onboardingCompletedKey)
 
         if defaults.object(forKey: Self.ignoreSensitiveKey) != nil {
             self.ignoreSensitivePasteboard = defaults.bool(forKey: Self.ignoreSensitiveKey)
@@ -378,6 +386,83 @@ final class ClipboardStore: ObservableObject {
         pruneExpiredEntries()
         if enableSnippetSync {
             syncSnippetsNow()
+        }
+        publishWidgetSnapshot()
+    }
+
+    // MARK: - Storage Insights, Image Compression & Widget Snapshot
+
+    func computeStorageInsights() -> StorageInsightsReport {
+        storage.computeInsights(for: entries)
+    }
+
+    @discardableResult
+    func compressLargeStoredImages(minBytes: Int = 300_000, maxDimension: Int = 1600) -> (compressedCount: Int, savedBytes: Int64) {
+        var compressedCount = 0
+        var savedBytes: Int64 = 0
+
+        for idx in entries.indices {
+            guard entries[idx].kind == .image,
+                  let fileName = entries[idx].imageFileName,
+                  let originalData = storage.loadImageData(fileName: fileName),
+                  originalData.count >= minBytes else {
+                continue
+            }
+            let optimized = ClipboardStorage.optimizeImageData(
+                originalData,
+                maxDimension: maxDimension,
+                compressLarge: true,
+                jpegThresholdBytes: minBytes
+            )
+            guard optimized.data.count < originalData.count else { continue }
+            let newID = UUID()
+            guard let newFile = storage.saveImageData(optimized.data, for: newID, fileExtension: optimized.fileExtension) else {
+                continue
+            }
+            storage.deleteImage(fileName: fileName)
+            savedBytes += Int64(originalData.count - optimized.data.count)
+            compressedCount += 1
+            entries[idx].imageFileName = newFile
+            entries[idx].imageWidth = optimized.width
+            entries[idx].imageHeight = optimized.height
+            entries[idx].imageByteCount = optimized.data.count
+            entries[idx].imageHash = ClipboardStorage.sha256Hex(for: optimized.data)
+            storage.upsertEntry(entries[idx], fallbackAll: { self.entries })
+        }
+        return (compressedCount, savedBytes)
+    }
+
+    @discardableResult
+    func cleanOrphanFilesAndVacuum() -> (removedFiles: Int, reclaimedBytes: Int64) {
+        let beforeDB = storage.databaseDiskBytes()
+        let orphans = storage.removeOrphanFiles(for: entries)
+        storage.database.vacuum()
+        let afterDB = storage.databaseDiskBytes()
+        let dbSaved = max(0, beforeDB - afterDB)
+        return (orphans.count, orphans.bytes + dbSaved)
+    }
+
+    func publishWidgetSnapshot() {
+        let widgetItems = entries
+            .filter { !$0.isLocked }
+            .prefix(8)
+            .map { entry in
+                WidgetClipItem(
+                    id: entry.id,
+                    kindRaw: entry.kind.rawValue,
+                    preview: String(entry.preview.prefix(100)),
+                    sourceApp: entry.sourceApp,
+                    alias: entry.alias,
+                    colorHex: entry.colorHex,
+                    isFavorite: entry.isFavorite,
+                    createdAt: entry.createdAt
+                )
+            }
+        let snapshot = WidgetSnapshot(updatedAt: Date(), totalCount: entries.count, items: widgetItems)
+        let url = storage.baseDirectory.appendingPathComponent("widget-snapshot.json")
+        snapshot.save(to: url)
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            WidgetCenter.shared.reloadAllTimelines()
         }
     }
 
@@ -819,6 +904,7 @@ final class ClipboardStore: ObservableObject {
         let evictedIDs = enforceMaxEntries()
         storage.deleteEntryRows(ids: removedIDs + evictedIDs, fallbackAll: { self.entries })
         storage.upsertEntry(incoming, fallbackAll: { self.entries })
+        publishWidgetSnapshot()
 
         if enableImageOCR, incoming.kind == .image, incoming.ocrText == nil {
             runOCR(for: incoming)
@@ -1057,6 +1143,7 @@ final class ClipboardStore: ObservableObject {
         storage.deleteAssociatedFiles(for: entry)
         pasteStack.removeAll { $0.id == entry.id }
         storage.deleteEntryRows(ids: [entry.id], fallbackAll: { self.entries })
+        publishWidgetSnapshot()
     }
 
     func clearNonFavorites() {
@@ -1064,6 +1151,7 @@ final class ClipboardStore: ObservableObject {
         entries.removeAll { !$0.isFavorite }
         removed.forEach { storage.deleteAssociatedFiles(for: $0) }
         storage.deleteEntryRows(ids: removed.map(\.id), fallbackAll: { self.entries })
+        publishWidgetSnapshot()
     }
 
     func countsByKind() -> [ClipboardEntryKind: Int] {

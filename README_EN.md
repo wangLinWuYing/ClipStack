@@ -6,7 +6,7 @@
 
 <p align="center">
   A lightweight, privacy-first, keyboard-driven native macOS clipboard manager.<br/>
-  Built with SwiftUI, AppKit, Carbon, Vision, CoreImage, AppIntents & SQLite3 (FTS5) — <strong>zero third-party dependencies</strong>, 100% local storage.
+  Built with SwiftUI, AppKit, WidgetKit, Carbon, Vision, CoreImage, AppIntents & SQLite3 (FTS5) — <strong>zero third-party dependencies</strong>, 100% local storage.
 </p>
 
 <p align="center">
@@ -32,6 +32,10 @@
 </p>
 
 <p align="center">
+  <img src="docs/screenshots/insights.png" alt="ClipStack Storage & Usage Insights" width="680" />
+</p>
+
+<p align="center">
   <img src="docs/screenshots/quick-panel.png" alt="ClipStack Quick Paste Panel & Paste Stack" width="720" />
 </p>
 
@@ -39,6 +43,9 @@
 
 ## Highlights
 
+- **Storage Insights & One-Click Optimization (v2.0)**: Visual disk breakdown (Images / SQLite+FTS5 / Rich Text), Top Source Apps chart, Top 10 largest screenshots list, one-click large screenshot compression, orphan file cleanup, and SQLite `VACUUM`.
+- **macOS Desktop / Notification Center Widget (WidgetKit)**: Native Small / Medium / Large widgets displaying recent clips with click-to-copy via `clipstack://copy?id=<uuid>` and frosted HUD confirmation.
+- **Pin to Screen, `⌘K` Action Palette & First-Launch Onboarding**: Float any screenshot, code block, note, or color card always-on-top with opacity controls; press `⌘K` for a fuzzy-searchable command palette covering all actions.
 - **Rich & Multi-Type Capture**: Captures plain text, RTF/HTML rich text (`↩` preserves formatting, `⇧↩` pastes stripped plain text), URLs, images, files, and colors (`HEX`, `RGB`, `HSL`, `SwiftUI`, `NSColor`).
 - **Offline Vision OCR & QR Tools**: Extracts text and QR/barcodes from screenshots offline via Apple's `Vision` framework for full-text search, and generates scannable QR codes from any text/link via `CoreImage`.
 - **Developer Smart Preview, Diff, Image Redaction & AirDrop**: Built-in syntax highlighting, Markdown render toggle, two-item **line-level Text Diff**, interactive **Mosaic / Gaussian Blur / Crop** screenshot editor (`CoreImage`/`CoreGraphics`), 1:1 zoom & Save As, Unix timestamp & JWT decoding, and native AirDrop share.
@@ -59,6 +66,7 @@
 | `1` – `9` | Instant paste top 9 entries (when not editing search) |
 | `Space` | Quick Look preview for files & images (Library window) |
 | `Tab` | Toggle Quick Panel mini preview drawer |
+| `⌘ K` | Open fuzzy-searchable Action Palette |
 | `⌘ D` | Favorite / unfavorite selected entry |
 | `⌘ ⌫` | Delete selected entry (when not typing) |
 | `⌘ 1` – `5` | Switch Pinboard group tabs |

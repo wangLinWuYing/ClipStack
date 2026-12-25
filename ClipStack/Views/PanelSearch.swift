@@ -16,6 +16,7 @@ struct PanelSearch: NSViewRepresentable {
     var toggleFavoriteSelected: (() -> Void)? = nil
     var selectBoard: ((Int) -> Void)? = nil
     var toggleQuickPreview: (() -> Void)? = nil
+    var openActionPalette: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -82,6 +83,10 @@ struct PanelSearch: NSViewRepresentable {
             if modifiers == .command {
                 if event.charactersIgnoringModifiers?.lowercased() == "f" {
                     field.selectText(nil)
+                    return true
+                }
+                if event.charactersIgnoringModifiers?.lowercased() == "k", let openPalette = owner.openActionPalette {
+                    openPalette()
                     return true
                 }
                 if key == kVK_Delete, editor == nil, let deleteSelected = owner.deleteSelected {

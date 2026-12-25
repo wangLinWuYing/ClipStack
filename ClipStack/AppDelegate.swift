@@ -18,7 +18,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeStatusUpdates()
         snippetExpander.updateEnabled(store.enableSnippetExpansion)
         store.startMonitoring()
-        DispatchQueue.main.async { [weak self] in self?.showLibrary() }
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if !self.store.onboardingCompleted {
+                    self.windows.showOnboarding()
+                } else {
+                    self.showLibrary()
+                }
+            }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -42,6 +51,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .search(let query):
             store.pendingSearchQuery = query
             showLibrary()
+        case .copyEntry(let id):
+            if let entry = store.entries.first(where: { $0.id == id }), !entry.isLocked {
+                store.copy(entry)
+                HUDPanelController.shared.show(
+                    icon: "doc.on.doc.fill",
+                    title: L10n.text("已复制记录", en: "Copied to Clipboard"),
+                    subtitle: entry.preview,
+                    tint: .indigo
+                )
+            }
         case .pasteNextStack:
             windows.pasteNextFromStackGlobally()
         case .pause(let minutes):
@@ -53,6 +72,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             resumeMonitoring()
         case .openSettings:
             showSettings()
+        case .openInsights:
+            showInsights()
         }
     }
 
@@ -149,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(withTitle: L10n.text("清空粘贴栈", en: "Clear Paste Stack"), action: #selector(clearPasteStack), keyEquivalent: "")
         }
         menu.addItem(.separator())
+        menu.addItem(withTitle: L10n.text("存储与使用洞察…", en: "Storage Insights…"), action: #selector(showInsights), keyEquivalent: "")
         menu.addItem(withTitle: L10n.text("设置…", en: "Settings…"), action: #selector(showSettings), keyEquivalent: ",")
         menu.addItem(.separator())
         menu.addItem(withTitle: L10n.text("退出 ClipStack", en: "Quit ClipStack"), action: #selector(quit), keyEquivalent: "q")
@@ -160,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func showLibrary() { windows.showLibrary() }
     @objc func showSettings() { windows.showSettings() }
+    @objc func showInsights() { windows.showInsights() }
     @objc private func resumeMonitoring() {
         store.resumeMonitoring()
         HUDPanelController.shared.show(icon: "eye.fill", title: L10n.text("已恢复剪贴板监听", en: "Monitoring Resumed"), tint: .green)
