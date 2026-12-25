@@ -18,6 +18,7 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     var isFavorite: Bool
     var alias: String?
     var snippetGroup: String?
+    var ocrText: String?
 
     init(
         id: UUID = UUID(),
@@ -35,7 +36,8 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         createdAt: Date = Date(),
         isFavorite: Bool = false,
         alias: String? = nil,
-        snippetGroup: String? = nil
+        snippetGroup: String? = nil,
+        ocrText: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -53,6 +55,7 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         self.isFavorite = isFavorite
         self.alias = alias
         self.snippetGroup = snippetGroup
+        self.ocrText = ocrText
     }
 
     var preview: String {
@@ -149,10 +152,42 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         }
     }
 
+    func itemProvider(storage: ClipboardStorage) -> NSItemProvider {
+        switch kind {
+        case .file:
+            if let first = fileURLs.first, let provider = NSItemProvider(contentsOf: first) {
+                return provider
+            }
+            return NSItemProvider(object: detailText as NSString)
+        case .image:
+            if let fileName = imageFileName {
+                let url = storage.imageURL(for: fileName)
+                if FileManager.default.fileExists(atPath: url.path),
+                   let provider = NSItemProvider(contentsOf: url) {
+                    return provider
+                }
+            }
+            if let image = resolveImage(from: storage) {
+                return NSItemProvider(object: image)
+            }
+            return NSItemProvider()
+        case .link:
+            if let url = self.url {
+                return NSItemProvider(object: url as NSURL)
+            }
+            return NSItemProvider(object: (text ?? "") as NSString)
+        case .text:
+            return NSItemProvider(object: (text ?? "") as NSString)
+        case .color:
+            return NSItemProvider(object: (colorHex ?? text ?? "") as NSString)
+        }
+    }
+
     var searchableText: String {
         [
             alias,
             snippetGroup,
+            ocrText,
             kind.title,
             kind.rawValue,
             preview,
@@ -262,6 +297,7 @@ extension ClipboardEntry {
         isFavorite = try container.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
         alias = try container.decodeIfPresent(String.self, forKey: .alias)
         snippetGroup = try container.decodeIfPresent(String.self, forKey: .snippetGroup)
+        ocrText = try container.decodeIfPresent(String.self, forKey: .ocrText)
     }
 }
 

@@ -21,6 +21,8 @@
 		B013 /* ClipboardStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A013 /* ClipboardStorage.swift */; };
 		B014 /* HotKeyShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = A014 /* HotKeyShortcut.swift */; };
 		B015 /* TextTransformer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A015 /* TextTransformer.swift */; };
+		B016 /* ImageOCR.swift in Sources */ = {isa = PBXBuildFile; fileRef = A016 /* ImageOCR.swift */; };
+		B017 /* QuickLookCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A017 /* QuickLookCoordinator.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -40,6 +42,8 @@
 		A013 /* ClipboardStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardStorage.swift; sourceTree = "<group>"; };
 		A014 /* HotKeyShortcut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeyShortcut.swift; sourceTree = "<group>"; };
 		A015 /* TextTransformer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextTransformer.swift; sourceTree = "<group>"; };
+		A016 /* ImageOCR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageOCR.swift; sourceTree = "<group>"; };
+		A017 /* QuickLookCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickLookCoordinator.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -91,6 +95,8 @@
 				A013,
 				A014,
 				A015,
+				A016,
+				A017,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -195,6 +201,8 @@
 				B013,
 				B014,
 				B015,
+				B016,
+				B017,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

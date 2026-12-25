@@ -11,6 +11,7 @@ struct PanelSearch: NSViewRepresentable {
     let move: (Int) -> Void
     let choose: (Int?, Bool) -> Void
     let escape: () -> Void
+    var quickLook: (() -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -89,6 +90,12 @@ struct PanelSearch: NSViewRepresentable {
                 case kVK_DownArrow: owner.move(1)
                 case kVK_LeftArrow where editor == nil: owner.move(-1)
                 case kVK_RightArrow where editor == nil: owner.move(1)
+                case kVK_Space where !owner.quick && editor == nil:
+                    if let quickLook = owner.quickLook {
+                        quickLook()
+                        return true
+                    }
+                    return false
                 case kVK_Return, kVK_ANSI_KeypadEnter: owner.choose(nil, false)
                 default:
                     guard editor == nil else { return false }

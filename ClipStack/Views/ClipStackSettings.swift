@@ -28,6 +28,11 @@ struct ClipStackSettings: View {
                         Text("登录 macOS 时自动在菜单栏启动 ClipStack。")
                     }
                 }
+
+                Toggle(isOn: $store.enableImageOCR) {
+                    Label("自动识别截图文字（离线 OCR）", systemImage: "text.viewfinder")
+                    Text("使用系统 Vision 框架本地提取图片文字，支持直接搜索截图内容。")
+                }
             }
 
             Section("自动粘贴") {
@@ -64,6 +69,7 @@ struct ClipStackSettings: View {
                 LabeledContent("粘贴选中项", value: "↩")
                 LabeledContent("纯文本粘贴选中项", value: "⇧ ↩")
                 LabeledContent("快速粘贴（未编辑搜索框时）", value: "1 – 9")
+                LabeledContent("快速预览图片/文件（历史窗口）", value: "Space")
                 LabeledContent("关闭窗口", value: "Esc")
             }
 

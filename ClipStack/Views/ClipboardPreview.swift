@@ -58,6 +58,11 @@ struct ClipboardPreview: View {
     let copyText: (String) -> Void
     let updateSnippet: (String?, String?) -> Void
     let enqueueStack: () -> Void
+    let canQuickLook: Bool
+    let quickLook: () -> Void
+    let isRunningOCR: Bool
+    let runOCR: () -> Void
+    let itemProvider: () -> NSItemProvider
 
     @State private var copiedTag: String?
     @State private var editingSnippet = false
@@ -112,6 +117,30 @@ struct ClipboardPreview: View {
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .help("文本转换并复制")
+                }
+
+                if canQuickLook {
+                    Button(action: quickLook) {
+                        Image(systemName: "eye")
+                            .frame(width: 30, height: 30)
+                    }
+                    .foregroundStyle(.secondary)
+                    .help("快速预览（Space）")
+                }
+
+                if entry.kind == .image {
+                    Button(action: runOCR) {
+                        if isRunningOCR {
+                            ProgressView().controlSize(.small)
+                                .frame(width: 30, height: 30)
+                        } else {
+                            Image(systemName: "text.viewfinder")
+                                .foregroundStyle(entry.ocrText == nil ? Color.secondary : Color.accentColor)
+                                .frame(width: 30, height: 30)
+                        }
+                    }
+                    .disabled(isRunningOCR)
+                    .help(entry.ocrText == nil ? "识别图片中的文字（OCR）" : "重新识别图片文字")
                 }
 
                 Button(action: enqueueStack) {
@@ -236,13 +265,7 @@ struct ClipboardPreview: View {
         case .link:
             linkContent
         case .image:
-            if let image = entry.image {
-                Image(nsImage: image).resizable().scaledToFit()
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ContentUnavailableView("无法预览图片", systemImage: "photo")
-            }
+            imageContent
         case .file:
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -268,6 +291,53 @@ struct ClipboardPreview: View {
             }
         case .color:
             colorContent
+        }
+    }
+
+    private var imageContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let image = entry.image {
+                Image(nsImage: image).resizable().scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onDrag(itemProvider)
+            } else {
+                ContentUnavailableView("无法预览图片", systemImage: "photo")
+            }
+
+            if isRunningOCR {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在离线识别图片文字…").font(.caption).foregroundStyle(.secondary)
+                }
+            } else if let ocrText = entry.ocrText, !ocrText.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Label("已识别文字（OCR）", systemImage: "text.viewfinder")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            copyText(ocrText)
+                            flashCopied("OCR 文字")
+                        } label: {
+                            Label("复制文字", systemImage: "doc.on.doc")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    ScrollView {
+                        Text(verbatim: ocrText)
+                            .font(.system(size: 12.5))
+                            .lineSpacing(4)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(maxHeight: 110)
+                }
+                .padding(12)
+                .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
         }
     }
 

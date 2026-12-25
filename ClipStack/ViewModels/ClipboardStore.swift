@@ -3,10 +3,35 @@ import ApplicationServices
 import Carbon.HIToolbox
 import Combine
 
+enum HistoryTimeGroup: String, CaseIterable, Identifiable {
+    case today = "今天"
+    case yesterday = "昨天"
+    case thisWeek = "本周"
+    case earlier = "更早"
+
+    var id: String { rawValue }
+
+    static func classify(_ date: Date, relativeTo now: Date = Date(), calendar: Calendar = .current) -> HistoryTimeGroup {
+        if calendar.isDate(date, inSameDayAs: now) {
+            return .today
+        }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(date, inSameDayAs: yesterday) {
+            return .yesterday
+        }
+        if let weekAgo = calendar.date(byAdding: .day, value: -7, to: calendar.startOfDay(for: now)),
+           date >= weekAgo {
+            return .thisWeek
+        }
+        return .earlier
+    }
+}
+
 @MainActor
 final class ClipboardStore: ObservableObject {
     @Published private(set) var entries: [ClipboardEntry] = []
     @Published private(set) var pasteStack: [ClipboardEntry] = []
+    @Published private(set) var ocrInProgressIDs: Set<UUID> = []
     @Published var isStackRecording = false
     @Published var stackModeFIFO = true
     @Published var hotKeyRegistered = false
@@ -35,6 +60,11 @@ final class ClipboardStore: ObservableObject {
             defaults.set(excludedApps, forKey: Self.excludedAppsKey)
         }
     }
+    @Published var enableImageOCR: Bool {
+        didSet {
+            defaults.set(enableImageOCR, forKey: Self.enableImageOCRKey)
+        }
+    }
 
     var onHotKeyChange: ((HotKeyShortcut) -> Bool)?
 
@@ -48,6 +78,7 @@ final class ClipboardStore: ObservableObject {
     private static let maxEntriesKey = "clipstack.maxEntries.v1"
     private static let ignoreSensitiveKey = "clipstack.ignoreSensitive.v1"
     private static let excludedAppsKey = "clipstack.excludedApps.v1"
+    private static let enableImageOCRKey = "clipstack.enableImageOCR.v1"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -98,17 +129,30 @@ final class ClipboardStore: ObservableObject {
             self.excludedApps = Self.defaultExcludedApps
         }
 
+        if defaults.object(forKey: Self.enableImageOCRKey) != nil {
+            self.enableImageOCR = defaults.bool(forKey: Self.enableImageOCRKey)
+        } else {
+            self.enableImageOCR = true
+        }
+
         self.entries = storage.loadEntries(migrateLegacyDefaults: migrateLegacy)
     }
 
-    func results(search: String, kind: ClipboardEntryKind?, favoritesOnly: Bool) -> [ClipboardEntry] {
+    func results(
+        search: String,
+        kind: ClipboardEntryKind?,
+        favoritesOnly: Bool,
+        sourceApp: String? = nil
+    ) -> [ClipboardEntry] {
         let normalizedQuery = search
             .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
             .lowercased()
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let terms = normalizedQuery.split(whereSeparator: \.isWhitespace)
         let filtered = entries.filter { entry in
-            guard (!favoritesOnly || entry.isFavorite), kind == nil || kind == entry.kind else { return false }
+            guard (!favoritesOnly || entry.isFavorite),
+                  kind == nil || kind == entry.kind,
+                  sourceApp == nil || entry.sourceApp == sourceApp else { return false }
             if terms.isEmpty { return true }
             let content = entry.searchableText
             return terms.allSatisfy { content.contains($0) }
@@ -120,6 +164,36 @@ final class ClipboardStore: ObservableObject {
             let lhsRank = lhsAlias == normalizedQuery ? 2 : (lhsAlias.hasPrefix(normalizedQuery) ? 1 : 0)
             let rhsRank = rhsAlias == normalizedQuery ? 2 : (rhsAlias.hasPrefix(normalizedQuery) ? 1 : 0)
             return lhsRank > rhsRank
+        }
+    }
+
+    func availableSourceApps() -> [String] {
+        var counts: [String: Int] = [:]
+        for entry in entries {
+            if let app = entry.sourceApp, !app.isEmpty {
+                counts[app, default: 0] += 1
+            }
+        }
+        return counts.keys.sorted { lhs, rhs in
+            let lc = counts[lhs, default: 0]
+            let rc = counts[rhs, default: 0]
+            return lc == rc ? lhs < rhs : lc > rc
+        }
+    }
+
+    static func groupedByTime(
+        _ entries: [ClipboardEntry],
+        relativeTo now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [(group: HistoryTimeGroup, items: [(index: Int, entry: ClipboardEntry)])] {
+        var buckets: [HistoryTimeGroup: [(Int, ClipboardEntry)]] = [:]
+        for (idx, entry) in entries.enumerated() {
+            let group = HistoryTimeGroup.classify(entry.createdAt, relativeTo: now, calendar: calendar)
+            buckets[group, default: []].append((idx, entry))
+        }
+        return HistoryTimeGroup.allCases.compactMap { group in
+            guard let items = buckets[group], !items.isEmpty else { return nil }
+            return (group: group, items: items)
         }
     }
 
@@ -207,16 +281,18 @@ final class ClipboardStore: ObservableObject {
             return
         }
 
-        // Preserve favorite status & snippet metadata when re-copying an existing item.
+        // Preserve favorite status, snippet metadata & OCR text when re-copying an existing item.
         var preservedFavorite = incoming.isFavorite
         var preservedAlias = incoming.alias
         var preservedGroup = incoming.snippetGroup
+        var preservedOCR = incoming.ocrText
         var filesToDelete: [String] = []
         entries.removeAll { existing in
             guard existing.duplicateKey == incoming.duplicateKey else { return false }
             if existing.isFavorite { preservedFavorite = true }
             if preservedAlias == nil { preservedAlias = existing.alias }
             if preservedGroup == nil { preservedGroup = existing.snippetGroup }
+            if preservedOCR == nil { preservedOCR = existing.ocrText }
             if let oldFile = existing.imageFileName, oldFile != incoming.imageFileName {
                 filesToDelete.append(oldFile)
             }
@@ -225,6 +301,7 @@ final class ClipboardStore: ObservableObject {
         incoming.isFavorite = preservedFavorite
         incoming.alias = preservedAlias
         incoming.snippetGroup = preservedGroup
+        incoming.ocrText = preservedOCR
         entries.insert(incoming, at: 0)
 
         for file in filesToDelete {
@@ -237,6 +314,33 @@ final class ClipboardStore: ObservableObject {
 
         enforceMaxEntries()
         save()
+
+        if enableImageOCR, incoming.kind == .image, incoming.ocrText == nil {
+            runOCR(for: incoming)
+        }
+    }
+
+    // MARK: - Image OCR
+
+    func runOCR(for entry: ClipboardEntry) {
+        guard entry.kind == .image, !ocrInProgressIDs.contains(entry.id) else { return }
+        let rawData: Data? = entry.imageData ?? entry.imageFileName.flatMap { storage.loadImageData(fileName: $0) }
+        guard let imageData = rawData else { return }
+
+        let targetID = entry.id
+        ocrInProgressIDs.insert(targetID)
+
+        Task { [weak self] in
+            let recognized = await Task.detached(priority: .utility) {
+                ImageOCR.recognizeText(from: imageData)
+            }.value
+            guard let self else { return }
+            self.ocrInProgressIDs.remove(targetID)
+            guard let recognized,
+                  let index = self.entries.firstIndex(where: { $0.id == targetID }) else { return }
+            self.entries[index].ocrText = recognized
+            self.save()
+        }
     }
 
     // MARK: - Paste Stack

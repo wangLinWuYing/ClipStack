@@ -15,6 +15,7 @@ struct ClipboardPanelView: View {
     @State private var editing = false
     @State private var kind: ClipboardEntryKind?
     @State private var favoritesOnly = false
+    @State private var sourceAppFilter: String?
     @State private var selectedID: UUID?
     @State private var copiedID: UUID?
     @State private var canPaste = false
@@ -23,7 +24,7 @@ struct ClipboardPanelView: View {
     private var tint: Color { quick ? .indigo : .blue }
 
     var body: some View {
-        let entries = store.results(search: search, kind: kind, favoritesOnly: favoritesOnly)
+        let entries = store.results(search: search, kind: kind, favoritesOnly: favoritesOnly, sourceApp: sourceAppFilter)
         let index = entries.firstIndex { $0.id == selectedID } ?? 0
         let selected = entries.isEmpty ? nil : entries[index]
 
@@ -62,7 +63,12 @@ struct ClipboardPanelView: View {
                                     delete: { store.delete(selected) },
                                     copyText: { raw in store.copyRawString(raw) },
                                     updateSnippet: { alias, group in store.updateSnippet(selected, alias: alias, group: group) },
-                                    enqueueStack: { store.enqueueToStack(selected) }
+                                    enqueueStack: { store.enqueueToStack(selected) },
+                                    canQuickLook: QuickLookCoordinator.shared.canPreview(selected, storage: store.storage),
+                                    quickLook: { QuickLookCoordinator.shared.togglePreview(for: selected, storage: store.storage) },
+                                    isRunningOCR: store.ocrInProgressIDs.contains(selected.id),
+                                    runOCR: { store.runOCR(for: selected) },
+                                    itemProvider: { selected.itemProvider(storage: store.storage) }
                                 )
                                 .id(selected.id)
                                 .transition(.opacity)
@@ -103,6 +109,7 @@ struct ClipboardPanelView: View {
         .onChange(of: search) { selectedID = nil }
         .onChange(of: kind) { selectedID = nil }
         .onChange(of: favoritesOnly) { selectedID = nil }
+        .onChange(of: sourceAppFilter) { selectedID = nil }
         .task(id: copiedID) {
             guard copiedID != nil else { return }
             try? await Task.sleep(for: .seconds(1.5))
@@ -197,7 +204,11 @@ struct ClipboardPanelView: View {
                 }, choose: { number, plainText in
                     let target = number ?? index
                     if entries.indices.contains(target) { paste(entries[target], plainText) }
-                }, escape: close)
+                }, escape: close, quickLook: {
+                    if entries.indices.contains(index) {
+                        QuickLookCoordinator.shared.togglePreview(for: entries[index], storage: store.storage)
+                    }
+                })
                 .frame(minWidth: 80, maxWidth: .infinity)
                 .frame(height: quick ? 27 : 21)
                 if !search.isEmpty {
@@ -235,6 +246,7 @@ struct ClipboardPanelView: View {
                     }
                     .labelsHidden().pickerStyle(.segmented)
                     Spacer(minLength: 0)
+                    sourceAppMenu
                     Button { favoritesOnly.toggle() } label: {
                         Image(systemName: favoritesOnly ? "star.fill" : "star")
                             .foregroundStyle(favoritesOnly ? Color.orange : .secondary)
@@ -249,8 +261,46 @@ struct ClipboardPanelView: View {
         .padding(.bottom, quick ? 17 : 12)
     }
 
+    private var sourceAppMenu: some View {
+        let apps = store.availableSourceApps()
+        return Menu {
+            Button {
+                sourceAppFilter = nil
+            } label: {
+                if sourceAppFilter == nil {
+                    Label("全部来源应用", systemImage: "checkmark")
+                } else {
+                    Text("全部来源应用")
+                }
+            }
+            if !apps.isEmpty {
+                Divider()
+                ForEach(apps, id: \.self) { app in
+                    Button {
+                        sourceAppFilter = app
+                    } label: {
+                        if sourceAppFilter == app {
+                            Label(app, systemImage: "checkmark")
+                        } else {
+                            Text(app)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: sourceAppFilter == nil ? "app.dashed" : "app.fill")
+                .foregroundStyle(sourceAppFilter == nil ? Color.secondary : tint)
+                .frame(width: 24, height: 23)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(sourceAppFilter.map { "来源筛选：\($0)" } ?? "按来源应用筛选")
+    }
+
     private var quickFilter: some View {
-        Menu {
+        let apps = store.availableSourceApps()
+        return Menu {
             Picker("类型", selection: $kind) {
                 Text("全部").tag(nil as ClipboardEntryKind?)
                 ForEach(ClipboardEntryKind.allCases) { type in
@@ -258,11 +308,22 @@ struct ClipboardPanelView: View {
                 }
             }
             .pickerStyle(.inline)
+            if !apps.isEmpty {
+                Divider()
+                Menu("来源应用：\(sourceAppFilter ?? "全部")") {
+                    Button("全部来源应用") { sourceAppFilter = nil }
+                    Divider()
+                    ForEach(apps, id: \.self) { app in
+                        Button(app) { sourceAppFilter = app }
+                    }
+                }
+            }
             Divider()
             Toggle("仅看收藏", isOn: $favoritesOnly)
         } label: {
             HStack(spacing: 6) {
                 if favoritesOnly { Image(systemName: "star.fill").foregroundStyle(.orange) }
+                if sourceAppFilter != nil { Image(systemName: "app.fill").font(.caption2).foregroundStyle(tint) }
                 Text(kind?.title ?? "全部")
                 Image(systemName: "chevron.down").font(.caption2.bold())
             }
@@ -282,49 +343,37 @@ struct ClipboardPanelView: View {
                 Text(store.entries.isEmpty ? "复制的内容会出现在这里" : "试试其他关键词或筛选条件")
             } actions: {
                 if !store.entries.isEmpty {
-                    Button("查看全部") { search = ""; kind = nil; favoritesOnly = false }
+                    Button("查看全部") { search = ""; kind = nil; favoritesOnly = false; sourceAppFilter = nil }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                            HistoryRow(entry: entry, quick: quick, selected: selected?.id == entry.id,
-                                       number: index < 9 ? index + 1 : nil, tint: tint)
-                                .id(entry.id)
-                                .onTapGesture(count: 2) { paste(entry, false) }
-                                .onTapGesture { selectedID = entry.id }
-                                .accessibilityAddTraits(.isButton)
-                                .accessibilityAction { selectedID = entry.id }
-                                .contextMenu {
-                                    Button("复制") { copy(entry) }
-                                    Button("粘贴") { paste(entry, false) }
-                                    Button("纯文本粘贴（⇧↩）") { paste(entry, true) }
-                                    if let url = entry.url {
-                                        Button("在浏览器中打开") { NSWorkspace.shared.open(url) }
-                                    }
-                                    if (entry.kind == .text || entry.kind == .link), let text = entry.text, !text.isEmpty {
-                                        Menu("文本转换并复制") {
-                                            ForEach(TextTransformer.availableActions(for: text)) { action in
-                                                Button(action.title) {
-                                                    if let transformed = TextTransformer.apply(action, to: text) {
-                                                        store.copyRawString(transformed)
-                                                        copiedID = entry.id
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Divider()
-                                    Button("加入粘贴栈") { store.enqueueToStack(entry) }
-                                    Button(entry.isFavorite ? "取消收藏" : "收藏") { store.toggleFavorite(entry) }
-                                    Button("删除", role: .destructive) { store.delete(entry) }
+                    if !quick && search.isEmpty {
+                        let groups = ClipboardStore.groupedByTime(entries)
+                        LazyVStack(alignment: .leading, spacing: 2) {
+                            ForEach(groups, id: \.group) { section in
+                                Text(section.group.rawValue)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 12)
+                                    .padding(.top, section.group == groups.first?.group ? 4 : 10)
+                                    .padding(.bottom, 3)
+                                ForEach(section.items, id: \.entry.id) { item in
+                                    rowView(entry: item.entry, index: item.index, selected: selected)
                                 }
+                            }
                         }
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                    } else {
+                        LazyVStack(spacing: 2) {
+                            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                                rowView(entry: entry, index: index, selected: selected)
+                            }
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, quick ? 8 : 4)
                     }
-                    .padding(.horizontal, 10).padding(.vertical, quick ? 8 : 4)
                 }
                 .onChange(of: selected?.id) { _, id in
                     guard let id else { return }
@@ -334,6 +383,51 @@ struct ClipboardPanelView: View {
                 }
             }
         }
+    }
+
+    private func rowView(entry: ClipboardEntry, index: Int, selected: ClipboardEntry?) -> some View {
+        HistoryRow(entry: entry, quick: quick, selected: selected?.id == entry.id,
+                   number: index < 9 ? index + 1 : nil, tint: tint)
+            .id(entry.id)
+            .onDrag { entry.itemProvider(storage: store.storage) }
+            .onTapGesture(count: 2) { paste(entry, false) }
+            .onTapGesture { selectedID = entry.id }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { selectedID = entry.id }
+            .contextMenu {
+                Button("复制") { copy(entry) }
+                Button("粘贴") { paste(entry, false) }
+                Button("纯文本粘贴（⇧↩）") { paste(entry, true) }
+                if let url = entry.url {
+                    Button("在浏览器中打开") { NSWorkspace.shared.open(url) }
+                }
+                if QuickLookCoordinator.shared.canPreview(entry, storage: store.storage) {
+                    Button("快速预览（Space）") {
+                        QuickLookCoordinator.shared.togglePreview(for: entry, storage: store.storage)
+                    }
+                }
+                if entry.kind == .image {
+                    Button(entry.ocrText == nil ? "识别图片文字（OCR）" : "重新识别图片文字") {
+                        store.runOCR(for: entry)
+                    }
+                }
+                if (entry.kind == .text || entry.kind == .link), let text = entry.text, !text.isEmpty {
+                    Menu("文本转换并复制") {
+                        ForEach(TextTransformer.availableActions(for: text)) { action in
+                            Button(action.title) {
+                                if let transformed = TextTransformer.apply(action, to: text) {
+                                    store.copyRawString(transformed)
+                                    copiedID = entry.id
+                                }
+                            }
+                        }
+                    }
+                }
+                Divider()
+                Button("加入粘贴栈") { store.enqueueToStack(entry) }
+                Button(entry.isFavorite ? "取消收藏" : "收藏") { store.toggleFavorite(entry) }
+                Button("删除", role: .destructive) { store.delete(entry) }
+            }
     }
 
     private func libraryStatus(_ count: Int) -> some View {
