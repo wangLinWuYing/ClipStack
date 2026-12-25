@@ -125,6 +125,11 @@ final class ClipboardStore: ObservableObject {
             defaults.set(compressLargeImages, forKey: Self.compressLargeImagesKey)
         }
     }
+    @Published var enableSoundFeedback: Bool {
+        didSet {
+            defaults.set(enableSoundFeedback, forKey: Self.enableSoundFeedbackKey)
+        }
+    }
     @Published var ignoreSensitivePasteboard: Bool {
         didSet {
             defaults.set(ignoreSensitivePasteboard, forKey: Self.ignoreSensitiveKey)
@@ -181,6 +186,7 @@ final class ClipboardStore: ObservableObject {
     private static let trimTrailingWhitespaceKey = "clipstack.trimTrailingWhitespace.v1"
     private static let maxImageDimensionKey = "clipstack.maxImageDimension.v1"
     private static let compressLargeImagesKey = "clipstack.compressLargeImages.v1"
+    private static let enableSoundFeedbackKey = "clipstack.enableSoundFeedback.v1"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -249,6 +255,7 @@ final class ClipboardStore: ObservableObject {
             ? defaults.integer(forKey: Self.maxImageDimensionKey) : 1920
         self.compressLargeImages = defaults.object(forKey: Self.compressLargeImagesKey) != nil
             ? defaults.bool(forKey: Self.compressLargeImagesKey) : true
+        self.enableSoundFeedback = defaults.bool(forKey: Self.enableSoundFeedbackKey)
 
         if defaults.object(forKey: Self.ignoreSensitiveKey) != nil {
             self.ignoreSensitivePasteboard = defaults.bool(forKey: Self.ignoreSensitiveKey)
@@ -351,7 +358,8 @@ final class ClipboardStore: ObservableObject {
         search: String,
         kind: ClipboardEntryKind?,
         favoritesOnly: Bool,
-        sourceApp: String? = nil
+        sourceApp: String? = nil,
+        group: String? = nil
     ) -> [ClipboardEntry] {
         let normalizedQuery = search
             .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
@@ -366,7 +374,8 @@ final class ClipboardStore: ObservableObject {
         let filtered = entries.filter { entry in
             guard (!favoritesOnly || entry.isFavorite),
                   kind == nil || kind == entry.kind,
-                  sourceApp == nil || entry.sourceApp == sourceApp else { return false }
+                  sourceApp == nil || entry.sourceApp == sourceApp,
+                  group == nil || entry.snippetGroup == group else { return false }
             if terms.isEmpty { return true }
             if let ftsCandidateIDs, !ftsCandidateIDs.contains(entry.id) {
                 return false
@@ -382,6 +391,26 @@ final class ClipboardStore: ObservableObject {
             let rhsRank = rhsAlias == normalizedQuery ? 2 : (rhsAlias.hasPrefix(normalizedQuery) ? 1 : 0)
             return lhsRank > rhsRank
         }
+    }
+
+    func availableSnippetGroups() -> [String] {
+        var counts: [String: Int] = [:]
+        for entry in entries {
+            if let group = entry.snippetGroup?.trimmingCharacters(in: .whitespacesAndNewlines), !group.isEmpty {
+                counts[group, default: 0] += 1
+            }
+        }
+        return counts.keys.sorted { lhs, rhs in
+            let lc = counts[lhs, default: 0]
+            let rc = counts[rhs, default: 0]
+            return lc == rc ? lhs < rhs : lc > rc
+        }
+    }
+
+    func playFeedbackSound(stackPop: Bool = false) {
+        guard enableSoundFeedback else { return }
+        let soundName = NSSound.Name(stackPop ? "Pop" : "Tink")
+        NSSound(named: soundName)?.play()
     }
 
     func availableSourceApps() -> [String] {
@@ -664,6 +693,7 @@ final class ClipboardStore: ObservableObject {
         pasteboard.clearContents()
         write(entry, currentClipboardText: currentClip)
         lastChangeCount = pasteboard.changeCount
+        playFeedbackSound(stackPop: false)
     }
 
     func copyRawString(_ string: String) {

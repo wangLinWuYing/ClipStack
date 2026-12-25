@@ -143,6 +143,7 @@ final class ClipboardPanelController: NSObject {
             return
         }
         store.paste(next, into: destination)
+        store.playFeedbackSound(stackPop: true)
         let remaining = store.pasteStack.count
         let nextPreview = store.stackModeFIFO ? store.pasteStack.first?.preview : store.pasteStack.last?.preview
         let title = remaining > 0

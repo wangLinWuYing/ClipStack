@@ -49,6 +49,11 @@ struct ClipStackSettings: View {
                     Label(L10n.text("自动识别截图文字（离线 OCR）", en: "Offline Screenshot OCR"), systemImage: "text.viewfinder")
                     Text(L10n.text("使用系统 Vision 框架本地提取图片文字，支持直接搜索截图内容。", en: "Extract text and QR codes from images locally via Apple Vision."))
                 }
+
+                Toggle(isOn: $store.enableSoundFeedback) {
+                    Label(L10n.text("操作音效反馈", en: "Sound Feedback"), systemImage: "speaker.wave.2")
+                    Text(L10n.text("复制与粘贴栈出栈时播放轻柔的系统提示音。", en: "Play a subtle macOS system sound on copy and Paste Stack pop."))
+                }
             }
 
             Section(L10n.text("自动粘贴", en: "Auto-Paste")) {
@@ -101,6 +106,9 @@ struct ClipStackSettings: View {
                 LabeledContent(L10n.text("纯文本粘贴选中项", en: "Paste Plain Text"), value: "⇧ ↩")
                 LabeledContent(L10n.text("快速粘贴（未编辑搜索框时）", en: "Quick Paste (when not typing)"), value: "1 – 9")
                 LabeledContent(L10n.text("快速预览图片/文件（历史窗口）", en: "Quick Look Image/File"), value: "Space")
+                LabeledContent(L10n.text("收藏 / 取消收藏选中项", en: "Toggle Favorite"), value: "⌘ D")
+                LabeledContent(L10n.text("删除选中项（未编辑搜索框时）", en: "Delete Selected Item"), value: "⌘ ⌫")
+                LabeledContent(L10n.text("切换自定义分组标签栏", en: "Switch Pinboard Groups"), value: "⌘ 1 – 5")
                 LabeledContent(L10n.text("关闭窗口", en: "Close Window"), value: "Esc")
             }
 

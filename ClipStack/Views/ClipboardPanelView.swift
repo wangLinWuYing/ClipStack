@@ -17,6 +17,7 @@ struct ClipboardPanelView: View {
     @State private var kind: ClipboardEntryKind?
     @State private var favoritesOnly = false
     @State private var sourceAppFilter: String?
+    @State private var selectedGroup: String?
     @State private var selectedID: UUID?
     @State private var multiSelectedIDs: Set<UUID> = []
     @State private var multiSelectMode = false
@@ -27,7 +28,13 @@ struct ClipboardPanelView: View {
     private var tint: Color { quick ? .indigo : .blue }
 
     var body: some View {
-        let entries = store.results(search: search, kind: kind, favoritesOnly: favoritesOnly, sourceApp: sourceAppFilter)
+        let entries = store.results(
+            search: search,
+            kind: kind,
+            favoritesOnly: favoritesOnly,
+            sourceApp: sourceAppFilter,
+            group: selectedGroup
+        )
         let index = entries.firstIndex { $0.id == selectedID } ?? 0
         let selected = entries.isEmpty ? nil : entries[index]
 
@@ -126,6 +133,7 @@ struct ClipboardPanelView: View {
         .onChange(of: kind) { selectedID = nil }
         .onChange(of: favoritesOnly) { selectedID = nil }
         .onChange(of: sourceAppFilter) { selectedID = nil }
+        .onChange(of: selectedGroup) { selectedID = nil }
         .task(id: copiedID) {
             guard copiedID != nil else { return }
             try? await Task.sleep(for: .seconds(1.5))
@@ -321,6 +329,29 @@ struct ClipboardPanelView: View {
                     if entries.indices.contains(index) {
                         QuickLookCoordinator.shared.togglePreview(for: entries[index], storage: store.storage)
                     }
+                }, deleteSelected: {
+                    if entries.indices.contains(index) {
+                        store.delete(entries[index])
+                    }
+                }, toggleFavoriteSelected: {
+                    if entries.indices.contains(index) {
+                        store.toggleFavorite(entries[index])
+                    }
+                }, selectBoard: { boardIdx in
+                    let groups = store.availableSnippetGroups()
+                    if boardIdx == 0 {
+                        favoritesOnly = false
+                        selectedGroup = nil
+                    } else if boardIdx == 1 {
+                        favoritesOnly = true
+                        selectedGroup = nil
+                    } else {
+                        let gIdx = boardIdx - 2
+                        if groups.indices.contains(gIdx) {
+                            favoritesOnly = false
+                            selectedGroup = groups[gIdx]
+                        }
+                    }
                 })
                 .frame(minWidth: 80, maxWidth: .infinity)
                 .frame(height: quick ? 27 : 21)
@@ -367,11 +398,62 @@ struct ClipboardPanelView: View {
                     }
                     .buttonStyle(.plain).help(favoritesOnly ? L10n.text("显示全部记录", en: "Show All") : L10n.text("仅看收藏", en: "Favorites Only"))
                 }
+                let groups = store.availableSnippetGroups()
+                if !groups.isEmpty {
+                    pinboardBar(groups: groups)
+                }
             }
         }
         .padding(.horizontal, quick ? 22 : 18)
         .padding(.top, quick ? 17 : 20)
         .padding(.bottom, quick ? 17 : 12)
+    }
+
+    private func pinboardBar(groups: [String]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                boardPill(
+                    title: L10n.text("全部", en: "All"),
+                    icon: "tray.full",
+                    active: selectedGroup == nil && !favoritesOnly
+                ) {
+                    selectedGroup = nil
+                    favoritesOnly = false
+                }
+                boardPill(
+                    title: L10n.text("收藏", en: "Starred"),
+                    icon: "star.fill",
+                    active: selectedGroup == nil && favoritesOnly
+                ) {
+                    selectedGroup = nil
+                    favoritesOnly = true
+                }
+                ForEach(groups, id: \.self) { group in
+                    boardPill(
+                        title: group,
+                        icon: "folder.fill",
+                        active: selectedGroup == group
+                    ) {
+                        favoritesOnly = false
+                        selectedGroup = (selectedGroup == group) ? nil : group
+                    }
+                }
+            }
+        }
+    }
+
+    private func boardPill(title: String, icon: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 10))
+                Text(title).font(.system(size: 11.5, weight: active ? .semibold : .medium))
+            }
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .foregroundStyle(active ? .white : .secondary)
+            .background(active ? tint : Color.primary.opacity(0.06), in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private var sourceAppMenu: some View {
@@ -459,7 +541,9 @@ struct ClipboardPanelView: View {
                 Text(store.entries.isEmpty ? L10n.text("复制的内容会出现在这里", en: "Copied items will appear here") : L10n.text("试试其他关键词或筛选条件", en: "Try a different keyword or filter"))
             } actions: {
                 if !store.entries.isEmpty {
-                    Button(L10n.text("查看全部", en: "Show All")) { search = ""; kind = nil; favoritesOnly = false; sourceAppFilter = nil }
+                    Button(L10n.text("查看全部", en: "Show All")) {
+                        search = ""; kind = nil; favoritesOnly = false; sourceAppFilter = nil; selectedGroup = nil
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -720,6 +804,7 @@ private struct HistoryRow: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: selected)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(String(entry.detailText.prefix(400)))
     }
 }
 

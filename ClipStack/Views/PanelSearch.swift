@@ -12,6 +12,9 @@ struct PanelSearch: NSViewRepresentable {
     let choose: (Int?, Bool) -> Void
     let escape: () -> Void
     var quickLook: (() -> Void)? = nil
+    var deleteSelected: (() -> Void)? = nil
+    var toggleFavoriteSelected: (() -> Void)? = nil
+    var selectBoard: ((Int) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -74,12 +77,27 @@ struct PanelSearch: NSViewRepresentable {
             let editor = field.currentEditor() as? NSTextView
             if editor?.hasMarkedText() == true { return false }
             let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            if modifiers == .command, event.charactersIgnoringModifiers == "f" {
-                field.selectText(nil)
-                return true
+            let key = Int(event.keyCode)
+            if modifiers == .command {
+                if event.charactersIgnoringModifiers?.lowercased() == "f" {
+                    field.selectText(nil)
+                    return true
+                }
+                if key == kVK_Delete, editor == nil, let deleteSelected = owner.deleteSelected {
+                    deleteSelected()
+                    return true
+                }
+                if event.charactersIgnoringModifiers?.lowercased() == "d", let toggleFav = owner.toggleFavoriteSelected {
+                    toggleFav()
+                    return true
+                }
+                if !owner.quick, let digit = Int(event.charactersIgnoringModifiers ?? ""), (1...5).contains(digit),
+                   let selectBoard = owner.selectBoard {
+                    selectBoard(digit - 1)
+                    return true
+                }
             }
             guard modifiers.isEmpty || modifiers == .shift else { return false }
-            let key = Int(event.keyCode)
             if modifiers == .shift, (key == kVK_Return || key == kVK_ANSI_KeypadEnter) {
                 owner.choose(nil, true)
                 return true

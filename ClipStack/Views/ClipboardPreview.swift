@@ -75,7 +75,7 @@ struct ClipboardPreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
                 EntryIcon(entry: entry, size: 36)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
@@ -84,6 +84,8 @@ struct ClipboardPreview: View {
                         if let alias = entry.alias, !alias.isEmpty {
                             Text("#\(alias)")
                                 .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .lineLimit(1)
+                                .fixedSize()
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(Color.accentColor.opacity(0.14), in: Capsule())
                                 .foregroundStyle(Color.accentColor)
@@ -91,6 +93,8 @@ struct ClipboardPreview: View {
                         if let group = entry.snippetGroup, !group.isEmpty {
                             Text(group)
                                 .font(.system(size: 11))
+                                .lineLimit(1)
+                                .fixedSize()
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(.primary.opacity(0.07), in: Capsule())
                                 .foregroundStyle(.secondary)
@@ -99,7 +103,7 @@ struct ClipboardPreview: View {
                     Text(entry.createdAt, format: .dateTime.year().month().day().hour().minute())
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
-                Spacer()
+                Spacer(minLength: 4)
 
                 if entry.kind == .text || entry.kind == .link {
                     Button {
@@ -112,7 +116,7 @@ struct ClipboardPreview: View {
                     } label: {
                         Image(systemName: editingText ? "pencil.circle.fill" : "pencil")
                             .foregroundStyle(editingText ? Color.accentColor : Color.secondary)
-                            .frame(width: 30, height: 30)
+                            .frame(width: 26, height: 28)
                     }
                     .help(editingText ? L10n.text("退出编辑", en: "Exit Editor") : L10n.text("编辑内容 / 插入动态模板占位符", en: "Edit Text / Insert Template Placeholders"))
                 }
@@ -123,7 +127,7 @@ struct ClipboardPreview: View {
                     } label: {
                         Image(systemName: "qrcode")
                             .foregroundStyle(showingQRCode ? Color.accentColor : Color.secondary)
-                            .frame(width: 30, height: 30)
+                            .frame(width: 26, height: 28)
                     }
                     .help(L10n.text("生成二维码供手机扫码", en: "Show QR Code"))
                     .popover(isPresented: $showingQRCode, arrowEdge: .bottom) {
@@ -163,7 +167,7 @@ struct ClipboardPreview: View {
                         }
                     } label: {
                         Image(systemName: "wand.and.stars")
-                            .frame(width: 30, height: 30)
+                            .frame(width: 26, height: 28)
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
@@ -174,7 +178,7 @@ struct ClipboardPreview: View {
                 if canQuickLook {
                     Button(action: quickLook) {
                         Image(systemName: "eye")
-                            .frame(width: 30, height: 30)
+                            .frame(width: 26, height: 28)
                     }
                     .foregroundStyle(.secondary)
                     .help("快速预览（Space）")
@@ -220,11 +224,11 @@ struct ClipboardPreview: View {
 
             if isRunningOCR {
                             ProgressView().controlSize(.small)
-                                .frame(width: 30, height: 30)
+                                .frame(width: 26, height: 28)
                         } else {
                             Image(systemName: "text.viewfinder")
                                 .foregroundStyle(entry.ocrText == nil ? Color.secondary : Color.accentColor)
-                                .frame(width: 30, height: 30)
+                                .frame(width: 26, height: 28)
                         }
                     }
                     .disabled(isRunningOCR)

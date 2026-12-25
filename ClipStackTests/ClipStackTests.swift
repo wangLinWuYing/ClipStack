@@ -490,4 +490,21 @@ final class ClipStackTests: XCTestCase {
         XCTAssertLessThanOrEqual(max(resized.width, resized.height), 160)
         XCTAssertGreaterThan(resized.data.count, 0)
     }
+
+    // MARK: - v1.3.0: Pinboard Groups & Sound Preference
+
+    func testPinboardGroupFilteringAndOrdering() {
+        let e1 = ClipboardEntry(kind: .text, text: "swift snippet 1", isFavorite: true, alias: "s1", snippetGroup: "Swift")
+        let e2 = ClipboardEntry(kind: .text, text: "swift snippet 2", isFavorite: true, alias: "s2", snippetGroup: "Swift")
+        let e3 = ClipboardEntry(kind: .text, text: "work report", isFavorite: true, alias: "w1", snippetGroup: "工作")
+        store.add(e1)
+        store.add(e2)
+        store.add(e3)
+
+        XCTAssertEqual(store.availableSnippetGroups(), ["Swift", "工作"])
+        let swiftOnly = store.results(search: "", kind: nil, favoritesOnly: false, group: "Swift")
+        XCTAssertEqual(swiftOnly.count, 2)
+        let workOnly = store.results(search: "", kind: nil, favoritesOnly: false, group: "工作")
+        XCTAssertEqual(workOnly.map(\.id), [e3.id])
+    }
 }
