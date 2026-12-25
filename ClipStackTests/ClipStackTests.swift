@@ -344,4 +344,71 @@ final class ClipStackTests: XCTestCase {
         XCTAssertTrue(merged.merged.contains(where: { $0.text == "local@clipstack.app" && $0.alias == "local" }))
         XCTAssertTrue(merged.merged.contains(where: { $0.text == "remote@clipstack.app" && $0.alias == "remote" }))
     }
+
+    // MARK: - v1.0.0: SQLite + FTS5, Retention, Export/Import & SemVer Update Checker
+
+    func testSQLiteFTS5PersistenceAndSearch() {
+        let e1 = ClipboardEntry(kind: .text, text: "SwiftUI SQLite FTS5 indexing benchmark", sourceApp: "Xcode")
+        let e2 = ClipboardEntry(kind: .text, text: "Grocery shopping list apples oranges", sourceApp: "Notes")
+        store.add(e1)
+        store.add(e2)
+
+        XCTAssertTrue(storage.database.isOpen)
+        XCTAssertEqual(storage.database.count(), 2)
+
+        let ftsMatches = storage.ftsSearchIDs(query: "sqlite bench")
+        XCTAssertEqual(ftsMatches, Set([e1.id]))
+
+        // Reload in a brand-new ClipboardStorage pointing to the same SQLite database.
+        let reloadedStorage = ClipboardStorage(directory: tempDir)
+        let loaded = reloadedStorage.loadEntries(migrateLegacyDefaults: false)
+        XCTAssertEqual(loaded.count, 2)
+        XCTAssertTrue(loaded.contains(where: { $0.id == e1.id }))
+    }
+
+    func testRetentionPruningKeepsFavorites() {
+        let now = Date()
+        let oldDate = now.addingTimeInterval(-45 * 86_400)
+        let recentDate = now.addingTimeInterval(-5 * 86_400)
+
+        let oldRegular = ClipboardEntry(kind: .text, text: "expired", createdAt: oldDate, isFavorite: false)
+        let oldFav = ClipboardEntry(kind: .text, text: "pinned-old", createdAt: oldDate, isFavorite: true)
+        let recent = ClipboardEntry(kind: .text, text: "recent", createdAt: recentDate, isFavorite: false)
+
+        store.retentionDays = 0
+        store.add(oldRegular)
+        store.add(oldFav)
+        store.add(recent)
+
+        store.retentionDays = 30
+        let pruned = store.pruneExpiredEntries(relativeTo: now)
+        XCTAssertEqual(pruned, 0) // already pruned via didSet
+        XCTAssertEqual(store.entries.count, 2)
+        XCTAssertFalse(store.entries.contains(where: { $0.id == oldRegular.id }))
+        XCTAssertTrue(store.entries.contains(where: { $0.id == oldFav.id }))
+        XCTAssertTrue(store.entries.contains(where: { $0.id == recent.id }))
+    }
+
+    func testJSONExportImportAndSemVerComparison() throws {
+        let fav = ClipboardEntry(kind: .text, text: "secret-snippet", isFavorite: true, alias: "sec")
+        let normal = ClipboardEntry(kind: .text, text: "regular-entry", isFavorite: false)
+        store.add(fav)
+        store.add(normal)
+
+        let exportedFavorites = try store.exportEntriesJSON(favoritesOnly: true)
+        let freshDir = tempDir.appendingPathComponent("import-target", isDirectory: true)
+        let freshStore = ClipboardStore(storage: ClipboardStorage(directory: freshDir), defaults: testDefaults, migrateLegacy: false)
+        let importedCount = try freshStore.importEntriesJSON(exportedFavorites)
+        XCTAssertEqual(importedCount, 1)
+        XCTAssertEqual(freshStore.entries.first?.alias, "sec")
+
+        // Re-importing same data adds 0 duplicates
+        let secondImport = try freshStore.importEntriesJSON(exportedFavorites)
+        XCTAssertEqual(secondImport, 0)
+
+        XCTAssertTrue(UpdateChecker.isNewer(remote: "1.0.1", current: "1.0.0"))
+        XCTAssertTrue(UpdateChecker.isNewer(remote: "v1.2.0", current: "1.1.9"))
+        XCTAssertFalse(UpdateChecker.isNewer(remote: "1.0.0", current: "1.0.0"))
+        XCTAssertFalse(UpdateChecker.isNewer(remote: "0.9.9", current: "1.0.0"))
+    }
 }

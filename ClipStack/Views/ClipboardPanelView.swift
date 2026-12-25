@@ -467,7 +467,7 @@ struct ClipboardPanelView: View {
                         let groups = ClipboardStore.groupedByTime(entries)
                         LazyVStack(alignment: .leading, spacing: 2) {
                             ForEach(groups, id: \.group) { section in
-                                Text(section.group.rawValue)
+                                Text(section.group.localizedTitle)
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(.secondary)
                                     .padding(.horizontal, 12)

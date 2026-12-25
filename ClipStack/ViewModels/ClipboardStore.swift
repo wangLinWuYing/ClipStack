@@ -11,6 +11,15 @@ enum HistoryTimeGroup: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var localizedTitle: String {
+        switch self {
+        case .today: return L10n.text("今天", en: "Today")
+        case .yesterday: return L10n.text("昨天", en: "Yesterday")
+        case .thisWeek: return L10n.text("本周", en: "This Week")
+        case .earlier: return L10n.text("更早", en: "Earlier")
+        }
+    }
+
     static func classify(_ date: Date, relativeTo now: Date = Date(), calendar: Calendar = .current) -> HistoryTimeGroup {
         if calendar.isDate(date, inSameDayAs: now) {
             return .today
@@ -61,6 +70,17 @@ final class ClipboardStore: ObservableObject {
             save()
         }
     }
+    @Published var retentionDays: Int {
+        didSet {
+            defaults.set(retentionDays, forKey: Self.retentionDaysKey)
+            pruneExpiredEntries()
+        }
+    }
+    @Published var appLanguage: AppLanguage {
+        didSet {
+            L10n.currentLanguage = appLanguage
+        }
+    }
     @Published var ignoreSensitivePasteboard: Bool {
         didSet {
             defaults.set(ignoreSensitivePasteboard, forKey: Self.ignoreSensitiveKey)
@@ -105,6 +125,7 @@ final class ClipboardStore: ObservableObject {
     private static let hotKeyStorageKey = "clipstack.hotkey.v1"
     private static let stackHotKeyStorageKey = "clipstack.stackHotkey.v1"
     private static let maxEntriesKey = "clipstack.maxEntries.v1"
+    private static let retentionDaysKey = "clipstack.retentionDays.v1"
     private static let ignoreSensitiveKey = "clipstack.ignoreSensitive.v1"
     private static let excludedAppsKey = "clipstack.excludedApps.v1"
     private static let enableImageOCRKey = "clipstack.enableImageOCR.v1"
@@ -155,6 +176,14 @@ final class ClipboardStore: ObservableObject {
         let savedMax = defaults.integer(forKey: Self.maxEntriesKey)
         self.maxEntries = savedMax >= 50 ? savedMax : 1000
 
+        if defaults.object(forKey: Self.retentionDaysKey) != nil {
+            self.retentionDays = defaults.integer(forKey: Self.retentionDaysKey)
+        } else {
+            self.retentionDays = 30
+        }
+
+        self.appLanguage = L10n.currentLanguage
+
         if defaults.object(forKey: Self.ignoreSensitiveKey) != nil {
             self.ignoreSensitivePasteboard = defaults.bool(forKey: Self.ignoreSensitiveKey)
         } else {
@@ -178,9 +207,58 @@ final class ClipboardStore: ObservableObject {
             ?? SnippetSyncManager.defaultICloudDirectory.path
 
         self.entries = storage.loadEntries(migrateLegacyDefaults: migrateLegacy)
+        pruneExpiredEntries()
         if enableSnippetSync {
             syncSnippetsNow()
         }
+    }
+
+    @discardableResult
+    func pruneExpiredEntries(relativeTo now: Date = Date()) -> Int {
+        guard retentionDays > 0 else { return 0 }
+        let cutoff = now.addingTimeInterval(-TimeInterval(retentionDays) * 86_400)
+        let expired = entries.filter { !$0.isFavorite && $0.createdAt < cutoff }
+        guard !expired.isEmpty else { return 0 }
+        let expiredIDs = Set(expired.map(\.id))
+        entries.removeAll { expiredIDs.contains($0.id) }
+        expired.forEach { storage.deleteAssociatedFiles(for: $0) }
+        save()
+        return expired.count
+    }
+
+    func exportEntriesJSON(favoritesOnly: Bool) throws -> Data {
+        let items = favoritesOnly ? entries.filter(\.isFavorite) : entries
+        let payload = SnippetSyncPayload(updatedAt: Date(), snippets: items)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(payload)
+    }
+
+    @discardableResult
+    func importEntriesJSON(_ data: Data) throws -> Int {
+        let decoder = JSONDecoder()
+        let imported: [ClipboardEntry]
+        if let payload = try? decoder.decode(SnippetSyncPayload.self, from: data) {
+            imported = payload.snippets
+        } else {
+            imported = try decoder.decode([ClipboardEntry].self, from: data)
+        }
+
+        var existingKeys = Set(entries.map(\.duplicateKey))
+        var addedCount = 0
+        for item in imported {
+            if !existingKeys.contains(item.duplicateKey) {
+                entries.append(item)
+                existingKeys.insert(item.duplicateKey)
+                addedCount += 1
+            }
+        }
+        if addedCount > 0 {
+            entries.sort { $0.createdAt > $1.createdAt }
+            enforceMaxEntries()
+            save()
+        }
+        return addedCount
     }
 
     var snippetSyncDirectoryURL: URL {
@@ -213,11 +291,19 @@ final class ClipboardStore: ObservableObject {
             .lowercased()
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let terms = normalizedQuery.split(whereSeparator: \.isWhitespace)
+        let useFTS = entries.count > 400
+            && !terms.isEmpty
+            && terms.allSatisfy { $0.count >= 3 && $0.allSatisfy(\.isASCII) }
+        let ftsCandidateIDs: Set<UUID>? = useFTS ? storage.ftsSearchIDs(query: normalizedQuery) : nil
+
         let filtered = entries.filter { entry in
             guard (!favoritesOnly || entry.isFavorite),
                   kind == nil || kind == entry.kind,
                   sourceApp == nil || entry.sourceApp == sourceApp else { return false }
             if terms.isEmpty { return true }
+            if let ftsCandidateIDs, !ftsCandidateIDs.contains(entry.id) {
+                return false
+            }
             let content = entry.searchableText
             return terms.allSatisfy { content.contains($0) }
         }

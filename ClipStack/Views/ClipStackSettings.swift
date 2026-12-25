@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ClipStackSettings: View {
     @ObservedObject var store: ClipboardStore
@@ -11,12 +12,21 @@ struct ClipStackSettings: View {
     @State private var launchError: String?
     @State private var newExcludedApp = ""
     @State private var diskUsage: Int64 = 0
+    @State private var backupMessage: String?
+    @State private var checkingUpdate = false
+    @State private var updateResult: UpdateCheckResult?
 
     private var favorites: Int { store.entries.filter(\.isFavorite).count }
 
     var body: some View {
         Form {
-            Section("通用") {
+            Section(L10n.text("通用", en: "General")) {
+                Picker(L10n.text("界面语言", en: "Language"), selection: $store.appLanguage) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.displayName).tag(lang)
+                    }
+                }
+
                 Toggle(isOn: Binding(
                     get: { launchAtLogin },
                     set: { setLaunchAtLogin($0) }
@@ -132,12 +142,21 @@ struct ClipStackSettings: View {
                 .padding(.vertical, 2)
             }
 
-            Section("本机历史与存储") {
+            Section(L10n.text("本机历史与存储（SQLite + FTS5）", en: "History & Storage (SQLite + FTS5)")) {
                 Picker("历史上限（收藏不计入淘汰）", selection: $store.maxEntries) {
                     Text("200 条").tag(200)
                     Text("500 条").tag(500)
                     Text("1000 条").tag(1000)
                     Text("2000 条").tag(2000)
+                    Text("5000 条").tag(5000)
+                    Text("10000 条").tag(10000)
+                }
+
+                Picker("自动清理非收藏记录", selection: $store.retentionDays) {
+                    Text("永不过期").tag(0)
+                    Text("7 天后自动清理").tag(7)
+                    Text("30 天后自动清理").tag(30)
+                    Text("90 天后自动清理").tag(90)
                 }
 
                 LabeledContent("共 \(store.entries.count) 条", value: "\(favorites) 条收藏")
@@ -161,6 +180,21 @@ struct ClipStackSettings: View {
                     }
                 } label: {
                     Text("本地存储占用")
+                }
+
+                HStack(spacing: 10) {
+                    Menu("导出备份…") {
+                        Button("仅导出收藏与短语（JSON）") { exportBackup(favoritesOnly: true) }
+                        Button("导出全部历史元数据（JSON）") { exportBackup(favoritesOnly: false) }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+
+                    Button("导入备份…") { importBackup() }
+                    Spacer()
+                    if let backupMessage {
+                        Text(backupMessage).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
 
                 Button("清理非收藏记录…", role: .destructive) { confirmClear = true }
@@ -189,6 +223,24 @@ struct ClipStackSettings: View {
                     }
                     Spacer()
                     Button("立即同步") { store.syncSnippetsNow() }
+                }
+            }
+
+            Section(L10n.text("关于与更新", en: "About & Updates")) {
+                LabeledContent("当前版本", value: "v\(UpdateChecker.currentAppVersion)")
+                HStack {
+                    updateStatusView
+                    Spacer()
+                    if case .updateAvailable(let info) = updateResult {
+                        Button("前往下载 v\(info.version)") {
+                            NSWorkspace.shared.open(info.htmlURL)
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                    Button(checkingUpdate ? "检查中…" : "检查更新") {
+                        checkForUpdates()
+                    }
+                    .disabled(checkingUpdate)
                 }
             }
         }
@@ -227,6 +279,61 @@ struct ClipStackSettings: View {
         } catch {
             launchAtLogin = SMAppService.mainApp.status == .enabled
             launchError = "设置失败：请确保应用位于「应用程序」文件夹中。"
+        }
+    }
+
+    @ViewBuilder
+    private var updateStatusView: some View {
+        switch updateResult {
+        case .none:
+            Text("从 GitHub Releases 检查最新版本").font(.caption).foregroundStyle(.secondary)
+        case .upToDate(let current):
+            Label("已是最新版本（v\(current)）", systemImage: "checkmark.circle.fill")
+                .font(.caption).foregroundStyle(.green)
+        case .updateAvailable(let info):
+            Label("发现新版本 v\(info.version)", systemImage: "arrow.down.circle.fill")
+                .font(.caption).foregroundStyle(.blue)
+        case .failed(let message):
+            Text("检查失败：\(message)").font(.caption).foregroundStyle(.orange)
+        }
+    }
+
+    private func checkForUpdates() {
+        checkingUpdate = true
+        Task {
+            let result = await UpdateChecker.checkForUpdates()
+            checkingUpdate = false
+            updateResult = result
+        }
+    }
+
+    private func exportBackup(favoritesOnly: Bool) {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = favoritesOnly ? "ClipStack-Snippets.json" : "ClipStack-Backup.json"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try store.exportEntriesJSON(favoritesOnly: favoritesOnly)
+            try data.write(to: url, options: [.atomic])
+            backupMessage = "已导出备份"
+        } catch {
+            backupMessage = "导出失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func importBackup() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            let count = try store.importEntriesJSON(data)
+            backupMessage = "已导入 \(count) 条新记录"
+            diskUsage = store.diskUsageBytes()
+        } catch {
+            backupMessage = "导入失败：\(error.localizedDescription)"
         }
     }
 

@@ -253,11 +253,11 @@ enum ClipboardEntryKind: String, Codable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .text: return "纯文本"
-        case .link: return "链接"
-        case .image: return "图片"
-        case .file: return "文件"
-        case .color: return "色值"
+        case .text: return L10n.text("纯文本", en: "Text")
+        case .link: return L10n.text("链接", en: "Link")
+        case .image: return L10n.text("图片", en: "Image")
+        case .file: return L10n.text("文件", en: "File")
+        case .color: return L10n.text("色值", en: "Color")
         }
     }
 

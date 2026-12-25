@@ -12,6 +12,8 @@ final class ClipboardStorage {
     let imagesDirectory: URL
     let richDataDirectory: URL
     let historyFileURL: URL
+    let databaseURL: URL
+    let database: ClipboardDatabase
     private let legacyDefaultsKey = "clipstack.history.v1"
     private let imageCache = NSCache<NSString, NSImage>()
     private let thumbnailCache = NSCache<NSString, NSImage>()
@@ -28,6 +30,9 @@ final class ClipboardStorage {
         self.imagesDirectory = baseDirectory.appendingPathComponent("images", isDirectory: true)
         self.richDataDirectory = baseDirectory.appendingPathComponent("rich", isDirectory: true)
         self.historyFileURL = baseDirectory.appendingPathComponent("history.json")
+        self.databaseURL = baseDirectory.appendingPathComponent("clipstack.sqlite")
+        try? FileManager.default.createDirectory(at: baseDirectory, withIntermediateDirectories: true)
+        self.database = ClipboardDatabase(url: databaseURL)
         imageCache.countLimit = 60
         thumbnailCache.countLimit = 240
         ensureDirectories()
@@ -41,10 +46,18 @@ final class ClipboardStorage {
 
     func loadEntries(migrateLegacyDefaults: Bool = true) -> [ClipboardEntry] {
         ensureDirectories()
+        if database.isOpen, database.count() > 0 {
+            return migrateInlineImagesIfNeeded(database.loadAllEntries())
+        }
+
         if fileManager.fileExists(atPath: historyFileURL.path),
            let data = try? Data(contentsOf: historyFileURL),
            let entries = try? JSONDecoder().decode([ClipboardEntry].self, from: data) {
-            return migrateInlineImagesIfNeeded(entries)
+            let migrated = migrateInlineImagesIfNeeded(entries)
+            if database.isOpen, !migrated.isEmpty {
+                database.replaceAll(migrated)
+            }
+            return migrated
         }
 
         guard migrateLegacyDefaults,
@@ -61,8 +74,28 @@ final class ClipboardStorage {
 
     func saveEntries(_ entries: [ClipboardEntry]) {
         ensureDirectories()
+        if database.isOpen {
+            database.replaceAll(entries)
+        }
         guard let data = try? JSONEncoder().encode(entries) else { return }
         try? data.write(to: historyFileURL, options: [.atomic])
+    }
+
+    func upsertEntry(_ entry: ClipboardEntry) {
+        if database.isOpen {
+            database.upsert(entry)
+        }
+    }
+
+    func deleteEntryRow(id: UUID) {
+        if database.isOpen {
+            database.delete(id: id)
+        }
+    }
+
+    func ftsSearchIDs(query: String) -> Set<UUID>? {
+        guard database.isOpen else { return nil }
+        return database.ftsSearchIDs(query: query)
     }
 
     func saveImageData(_ data: Data, for id: UUID) -> String? {
@@ -178,8 +211,10 @@ final class ClipboardStorage {
 
     func totalDiskUsageBytes() -> Int64 {
         var total: Int64 = 0
-        if let size = (try? historyFileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) {
-            total += Int64(size)
+        for fileURL in [historyFileURL, databaseURL] {
+            if let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) {
+                total += Int64(size)
+            }
         }
         for dir in [imagesDirectory, richDataDirectory] {
             if let urls = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey]) {
