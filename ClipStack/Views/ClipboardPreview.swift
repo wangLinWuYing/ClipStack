@@ -73,6 +73,8 @@ struct ClipboardPreview: View {
     var onRelock: (() -> Void)? = nil
     var onRemoveLock: (() async -> Result<Void, VaultError>)? = nil
     var onToggleBurn: (() -> Void)? = nil
+    var onCopyImage: ((NSImage) -> Void)? = nil
+    var onUpdateImage: ((NSImage) -> Void)? = nil
 
     @State private var copiedTag: String?
     @State private var editingSnippet = false
@@ -83,6 +85,7 @@ struct ClipboardPreview: View {
     @State private var showingQRCode = false
     @State private var renderMarkdown = false
     @State private var zoomActualImage = false
+    @State private var showingImageEditor = false
     @State private var runningAI = false
     @State private var aiOutput: String?
     @State private var aiError: String?
@@ -693,6 +696,28 @@ struct ClipboardPreview: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+
+                    Button {
+                        showingImageEditor = true
+                    } label: {
+                        Label(L10n.text("打码 / 裁剪", en: "Redact / Crop"), systemImage: "crop")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .sheet(isPresented: $showingImageEditor) {
+                        ImageEditorSheet(
+                            originalImage: image,
+                            onCopyImage: { edited in
+                                onCopyImage?(edited)
+                                flashCopied(L10n.text("已复制编辑图", en: "Edited Image"))
+                            },
+                            onSaveImage: { edited in
+                                onUpdateImage?(edited)
+                                flashCopied(L10n.text("已更新截图", en: "Image Updated"))
+                            }
+                        )
+                    }
                     Spacer()
                 }
 

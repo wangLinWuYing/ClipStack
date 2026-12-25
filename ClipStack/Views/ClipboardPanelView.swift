@@ -120,7 +120,9 @@ struct ClipboardPanelView: View {
                                     onUnlock: { await store.unlockEntryWithAuth(selected) },
                                     onRelock: { store.relockEntry(selected.id) },
                                     onRemoveLock: { await store.removeLockWithAuth(selected) },
-                                    onToggleBurn: { store.toggleBurnAfterPaste(selected) }
+                                    onToggleBurn: { store.toggleBurnAfterPaste(selected) },
+                                    onCopyImage: { edited in store.copyImage(edited) },
+                                    onUpdateImage: { edited in store.updateImage(selected, newImage: edited) }
                                 )
                                 .id(selected.id)
                                 .transition(.opacity)

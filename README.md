@@ -63,23 +63,23 @@
 - **富文本与纯文本双保真**：自动捕获并落盘保存 RTF / HTML 富文本格式；`↩` 原样保留格式粘贴，`⇧↩` 剥离格式粘贴纯文本。
 - **代码语法高亮、Markdown 渲染 & 双条目 Diff 对比**：零依赖轻量语法着色（Swift / JS / Python / SQL / JSON）搭配行号视图；Markdown 支持「原文 / 渲染视图」切换；选中 2 条记录支持行级红绿 **Diff 文本对比**；预览区支持直接编辑文本并插入动态模板占位符。
 - **开发者小助手**：自动识别 **Unix 时间戳**（秒/毫秒，一键复制本地时间与 UTC ISO）与 **JWT Token**（离线解码 Header / Payload 与过期状态）。
-- **二维码双向能力、图片 1:1 缩放/另存为 & AirDrop 原生分享**：
+- **二维码双向能力、截图打码/裁剪 & AirDrop 原生分享**：
   - 文本 / 链接预览区一键调用 `CoreImage` 生成高清二维码供手机扫码，或通过 `NSSharingServicePicker` 一键 **AirDrop** / 分享到备忘录与邮件；
-  - 截图自动调用 `Vision` 离线识别中英文文字（OCR）与二维码/条码内容，支持 1:1 原始像素缩放、另存为 PNG/JPEG 以及超大截图自动缩放压缩保护。
+  - 截图自动调用 `Vision` 离线识别中英文文字（OCR）与二维码/条码内容，内置纯原生 `CoreImage/CoreGraphics` **马赛克打码、高斯模糊与快速裁剪编辑器**（支持撤销与复制/覆盖保存），支持 1:1 原始像素缩放、另存为 PNG/JPEG 以及超大截图压缩保护。
 - **网页链接 / 文件 / 多格式色值**：自动净化链接里的 `utm_*` / `spm` / `fbclid` 等跟踪参数并支持一键打开；文件支持访达定位与 `Space` 原生 Quick Look；色值一键复制 `HEX` / `RGB` / `HSL` / `SwiftUI` / `NSColor`。
 
 ### 2. 极速键盘流、Pinboards 与高效粘贴
 - **双模式窗口、Tab 预览抽屉与主题定制**：毛玻璃悬浮快速粘贴面板（默认 `⌘⇧V`，支持「屏幕居中 / 跟随鼠标光标附近」与 `Tab` 展开迷你预览抽屉）+ 双栏历史管理窗口；支持外观主题（跟随系统/浅色/深色）、5 种强调色、标准/紧凑密度，全局操作配有极简毛玻璃 HUD 浮层提示与可选系统音效反馈。
 - **顺序粘贴栈（Paste Stack）**：开启录制后连续复制多条记录自动入栈，支持 FIFO/LIFO 切换，通过全局快捷键（默认 `⌘⇧B`）无需打开面板即可盲打按序粘贴。
-- **自定义分组标签栏（Pinboards）& 动态短语**：为条目设置触发别名与分组标签，在历史窗口顶部自动生成可一键切换（`⌘1–5`）的分组标签栏；支持 `{{date}}`、`{{time}}`、`{{datetime}}`、`{{uuid}}`、`{{clipboard}}` 动态占位符。
-- **批量多选 & 拖拽输出**：支持 `⌘` / `⇧` 多选后一键合并粘贴（换行/空格/逗号）、批量入栈或删除；支持 `⌘D` 收藏、`⌘⌫` 删除、悬停多行预览以及直接拖拽到其他应用。
+- **自定义分组标签栏（Pinboards）、动态短语 & 原地自动展开**：为条目设置触发别名与分组标签，在历史窗口顶部自动生成可一键切换（`⌘1–5`）的分组标签栏；支持 `{{date}}`、`{{time}}`、`{{datetime}}`、`{{uuid}}`、`{{clipboard}}` 动态占位符，并可选开启**全局短语原地自动展开**（在任意应用输入 `;email` + 空格即自动替换）。
+- **极客搜索语法、批量多选 & 拖拽输出**：搜索框支持 `app:xcode`、`type:image`、`group:swift`、`is:fav`、`is:locked`、`is:burn`、`has:ocr`、`has:qr` 组合过滤；支持 `⌘` / `⇧` 多选合并粘贴/Diff 对比、`⌘D` 收藏、`⌘⌫` 删除、悬停多行预览与拖拽输出。
 
 ### 3. 隐私防护与万条级 SQLite 底座
 - **SQLite3 + FTS5 增量引擎**：基于 macOS 内置 `libsqlite3` 实现 O(1) 增量事务写入与毫秒级检索（最高 10,000 条），配合 `ImageIO` 缩略图降采样缓存保持极低内存占用。
-- **三重隐私保护与自定义规则引擎**：密码管理器 `Concealed` / `Transient` 过滤 + 自定义应用黑名单 + **敏感凭据正则防火墙（Secret Guard，内置 `sk-` / `ghp_` / `AKIA` / PEM 私钥，支持可视化增删自定义正则）** + 自定义 URL 跟踪参数净化 + 菜单栏一键隐身暂停监听。
-- **开放联动与可选本地 AI 管道**：
-  - 原生 `AppIntents` 快捷指令集成 + `clipstack://` URL Scheme（支持 `open` / `quick` / `search?q=` / `paste-next` / `pause?minutes=` / `resume` / `settings`）；
-  - 可选开启纯 `URLSession` 本地 **Ollama** / OpenAI-compatible AI 快捷处理（默认关闭，支持翻译 / 摘要 / 解释报错 / 润色文案）；
+- **Touch ID 加密保险箱 & 隐私防火墙**：支持将敏感收藏用 **AES-256-GCM** 加密落盘（明文不落盘、**Touch ID / 系统密码**解锁、粘贴后 30 秒自动清空剪贴板）与**阅后即焚**；配合密码管理器 `Concealed` / `Transient` 过滤、应用黑名单、可自定义正则的 **Secret Guard**、URL 跟踪参数净化与隐身暂停监听。
+- **开放联动、Shell 脚本管道与可选本地 AI**：
+  - 原生 `AppIntents` 快捷指令集成 + `clipstack://` URL Scheme（`open` / `quick` / `search?q=` / `paste-next` / `pause?minutes=` / `resume` / `settings`）；
+  - 内置**自定义 Shell / CLI 转换脚本管道**（stdin/stdout 接入 `sort`/`jq`/自定义脚本）以及可选开启的纯 `URLSession` 本地 **Ollama** / OpenAI-compatible AI 快捷处理（默认关闭）；
   - 支持 iCloud Drive / 文件夹透明 JSON 短语同步、JSON 备份导入导出、按天自动过期清理、开机自启、GitHub Releases 在线检查更新与完整中英双语界面。
 
 ---

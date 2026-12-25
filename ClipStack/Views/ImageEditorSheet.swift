@@ -1,0 +1,195 @@
+import AppKit
+import SwiftUI
+
+enum ImageEditTool: String, CaseIterable, Identifiable {
+    case mosaic
+    case blur
+    case crop
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .mosaic: return L10n.text("马赛克打码", en: "Mosaic")
+        case .blur: return L10n.text("高斯模糊", en: "Blur")
+        case .crop: return L10n.text("快速裁剪", en: "Crop")
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .mosaic: return "square.grid.3x3.fill"
+        case .blur: return "drop.halffull"
+        case .crop: return "crop"
+        }
+    }
+}
+
+struct ImageEditorSheet: View {
+    let originalImage: NSImage
+    let onCopyImage: (NSImage) -> Void
+    let onSaveImage: (NSImage) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var currentImage: NSImage
+    @State private var history: [NSImage] = []
+    @State private var tool: ImageEditTool = .mosaic
+    @State private var dragStart: CGPoint?
+    @State private var dragCurrent: CGPoint?
+
+    init(originalImage: NSImage, onCopyImage: @escaping (NSImage) -> Void, onSaveImage: @escaping (NSImage) -> Void) {
+        self.originalImage = originalImage
+        self.onCopyImage = onCopyImage
+        self.onSaveImage = onSaveImage
+        _currentImage = State(initialValue: originalImage)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text(L10n.text("截图轻量编辑", en: "Quick Image Editor"))
+                    .font(.headline)
+                Picker("", selection: $tool) {
+                    ForEach(ImageEditTool.allCases) { item in
+                        Label(item.title, systemImage: item.icon).tag(item)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 280)
+
+                Spacer()
+
+                Button {
+                    if let prev = history.popLast() {
+                        currentImage = prev
+                    }
+                } label: {
+                    Label(L10n.text("撤销", en: "Undo"), systemImage: "arrow.uturn.backward")
+                }
+                .disabled(history.isEmpty)
+
+                Button(L10n.text("还原原图", en: "Reset")) {
+                    history.removeAll()
+                    currentImage = originalImage
+                }
+                .disabled(history.isEmpty)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            ZStack {
+                Color(nsColor: .underPageBackgroundColor)
+                GeometryReader { container in
+                    let fitRect = aspectFitRect(imageSize: currentImage.size, in: container.size)
+                    ZStack(alignment: .topLeading) {
+                        Image(nsImage: currentImage)
+                            .resizable()
+                            .frame(width: fitRect.width, height: fitRect.height)
+                            .position(x: fitRect.midX, y: fitRect.midY)
+                            .shadow(color: .black.opacity(0.18), radius: 8)
+
+                        if let selection = currentSelectionRect(clampedTo: fitRect) {
+                            Rectangle()
+                                .fill(tool == .crop ? Color.accentColor.opacity(0.14) : Color.orange.opacity(0.20))
+                                .overlay(
+                                    Rectangle().strokeBorder(
+                                        tool == .crop ? Color.accentColor : Color.orange,
+                                        style: StrokeStyle(lineWidth: 2, dash: [5, 3])
+                                    )
+                                )
+                                .frame(width: selection.width, height: selection.height)
+                                .offset(x: selection.minX, y: selection.minY)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                    .gesture(
+                        DragGesture(minimumDistance: 4)
+                            .onChanged { value in
+                                if dragStart == nil { dragStart = value.startLocation }
+                                dragCurrent = value.location
+                            }
+                            .onEnded { _ in
+                                if let rect = currentSelectionRect(clampedTo: fitRect),
+                                   fitRect.width > 0, fitRect.height > 0 {
+                                    let normalized = CGRect(
+                                        x: (rect.minX - fitRect.minX) / fitRect.width,
+                                        y: (rect.minY - fitRect.minY) / fitRect.height,
+                                        width: rect.width / fitRect.width,
+                                        height: rect.height / fitRect.height
+                                    )
+                                    applyEdit(normalizedRect: normalized)
+                                }
+                                dragStart = nil
+                                dragCurrent = nil
+                            }
+                    )
+                }
+                .padding(20)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Divider()
+
+            HStack(spacing: 12) {
+                Text(L10n.text("在图片上直接拖动框选区域以应用「\(tool.title)」", en: "Drag directly on the image to apply \(tool.title)"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button(L10n.text("取消", en: "Cancel")) { dismiss() }
+                Button(L10n.text("复制图片", en: "Copy Image")) {
+                    onCopyImage(currentImage)
+                    dismiss()
+                }
+                Button(L10n.text("保存覆盖原记录", en: "Save to History")) {
+                    onSaveImage(currentImage)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(history.isEmpty)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+        }
+        .frame(width: 740, height: 540)
+    }
+
+    private func applyEdit(normalizedRect: CGRect) {
+        let updated: NSImage?
+        switch tool {
+        case .mosaic:
+            let block = max(10, min(currentImage.size.width, currentImage.size.height) / 36)
+            updated = ImageEditorEngine.applyMosaic(to: currentImage, normalizedRect: normalizedRect, blockScale: block)
+        case .blur:
+            updated = ImageEditorEngine.applyGaussianBlur(to: currentImage, normalizedRect: normalizedRect, radius: 14)
+        case .crop:
+            updated = ImageEditorEngine.crop(image: currentImage, normalizedRect: normalizedRect)
+        }
+        if let updated {
+            history.append(currentImage)
+            currentImage = updated
+        }
+    }
+
+    private func aspectFitRect(imageSize: NSSize, in bounds: CGSize) -> CGRect {
+        guard imageSize.width > 0, imageSize.height > 0, bounds.width > 0, bounds.height > 0 else {
+            return .zero
+        }
+        let scale = min(bounds.width / imageSize.width, bounds.height / imageSize.height)
+        let w = imageSize.width * scale
+        let h = imageSize.height * scale
+        return CGRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
+    }
+
+    private func currentSelectionRect(clampedTo fitRect: CGRect) -> CGRect? {
+        guard let start = dragStart, let current = dragCurrent else { return nil }
+        let x1 = min(max(fitRect.minX, start.x), fitRect.maxX)
+        let y1 = min(max(fitRect.minY, start.y), fitRect.maxY)
+        let x2 = min(max(fitRect.minX, current.x), fitRect.maxX)
+        let y2 = min(max(fitRect.minY, current.y), fitRect.maxY)
+        let rect = CGRect(x: min(x1, x2), y: min(y1, y2), width: abs(x2 - x1), height: abs(y2 - y1))
+        return rect.width >= 6 && rect.height >= 6 ? rect : nil
+    }
+}

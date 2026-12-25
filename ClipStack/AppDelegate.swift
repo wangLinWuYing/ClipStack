@@ -5,6 +5,7 @@ import Combine
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = ClipboardStore()
     private lazy var windows = ClipboardPanelController(store: store)
+    private lazy var snippetExpander = SnippetExpander(store: store)
     private let hotKeyCenter = HotKeyCenter()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var cancellables: Set<AnyCancellable> = []
@@ -15,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerHotKeys()
         configureMenuBar()
         observeStatusUpdates()
+        snippetExpander.updateEnabled(store.enableSnippetExpansion)
         store.startMonitoring()
         DispatchQueue.main.async { [weak self] in self?.showLibrary() }
     }
@@ -96,6 +98,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 button.toolTip = paused
                     ? L10n.text("ClipStack（已暂停监听）· 右键恢复监听", en: "ClipStack (Paused) · Right-click to resume")
                     : L10n.text("ClipStack · 打开历史记录，右键显示菜单", en: "ClipStack · Click to open history, right-click for menu")
+            }
+            .store(in: &cancellables)
+
+        store.$enableSnippetExpansion
+            .receive(on: RunLoop.main)
+            .sink { [weak self] enabled in
+                self?.snippetExpander.updateEnabled(enabled)
             }
             .store(in: &cancellables)
     }

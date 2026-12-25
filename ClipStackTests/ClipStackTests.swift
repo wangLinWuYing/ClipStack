@@ -647,4 +647,54 @@ final class ClipStackTests: XCTestCase {
         let output = try CustomScriptRunner.run(command: "sort -u", input: "banana\napple\nbanana")
         XCTAssertEqual(output, "apple\nbanana")
     }
+
+    // MARK: - v1.8.0: Inline Snippet Expansion Matcher & Image Redaction/Crop
+
+    func testSnippetExpansionMatcher() {
+        let email = ClipboardEntry(kind: .text, text: "dev@clipstack.app", isFavorite: true, alias: "email")
+        let emailWork = ClipboardEntry(kind: .text, text: "work@clipstack.app", isFavorite: true, alias: "email-work")
+        let locked = ClipboardEntry(kind: .text, text: nil, isFavorite: true, alias: "secret", isLocked: true)
+        let entries = [email, emailWork, locked]
+
+        // Exact trigger at start of buffer
+        let m1 = SnippetExpansionMatcher.match(buffer: ";email", prefix: ";", entries: entries)
+        XCTAssertEqual(m1?.entry.id, email.id)
+        XCTAssertEqual(m1?.triggerLength, 6)
+
+        // Longest alias wins when overlapping prefix
+        let m2 = SnippetExpansionMatcher.match(buffer: "contact ;email-work", prefix: ";", entries: entries)
+        XCTAssertEqual(m2?.entry.id, emailWork.id)
+        XCTAssertEqual(m2?.triggerLength, 11)
+
+        // Mid-word boundary should NOT false-trigger
+        XCTAssertNil(SnippetExpansionMatcher.match(buffer: "foo;email", prefix: ";", entries: entries))
+
+        // Locked vault entries are never auto-expanded silently
+        XCTAssertNil(SnippetExpansionMatcher.match(buffer: ";secret", prefix: ";", entries: entries))
+    }
+
+    func testImageEditorMosaicBlurAndCrop() {
+        let img = NSImage(size: NSSize(width: 200, height: 100))
+        img.lockFocus()
+        NSColor.systemRed.setFill()
+        NSRect(x: 0, y: 0, width: 100, height: 100).fill()
+        NSColor.systemBlue.setFill()
+        NSRect(x: 100, y: 0, width: 100, height: 100).fill()
+        img.unlockFocus()
+
+        let region = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+        let mosaicked = ImageEditorEngine.applyMosaic(to: img, normalizedRect: region, blockScale: 12)
+        XCTAssertNotNil(mosaicked)
+        XCTAssertEqual(Int(mosaicked!.size.width), 200)
+        XCTAssertEqual(Int(mosaicked!.size.height), 100)
+
+        let blurred = ImageEditorEngine.applyGaussianBlur(to: img, normalizedRect: region, radius: 10)
+        XCTAssertNotNil(blurred)
+        XCTAssertEqual(Int(blurred!.size.width), 200)
+
+        let cropped = ImageEditorEngine.crop(image: img, normalizedRect: CGRect(x: 0.25, y: 0.2, width: 0.5, height: 0.6))
+        XCTAssertNotNil(cropped)
+        XCTAssertEqual(Int(cropped!.size.width), 100)
+        XCTAssertEqual(Int(cropped!.size.height), 60)
+    }
 }

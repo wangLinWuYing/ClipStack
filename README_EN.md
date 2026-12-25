@@ -41,10 +41,10 @@
 
 - **Rich & Multi-Type Capture**: Captures plain text, RTF/HTML rich text (`↩` preserves formatting, `⇧↩` pastes stripped plain text), URLs, images, files, and colors (`HEX`, `RGB`, `HSL`, `SwiftUI`, `NSColor`).
 - **Offline Vision OCR & QR Tools**: Extracts text and QR/barcodes from screenshots offline via Apple's `Vision` framework for full-text search, and generates scannable QR codes from any text/link via `CoreImage`.
-- **Developer Smart Preview, Diff & AirDrop**: Built-in zero-dependency syntax highlighting (Swift/JS/Python/SQL/JSON) with line numbers, Markdown render toggle, two-item **line-level Text Diff**, 1:1 image zoom & Save As PNG/JPEG, Unix timestamp & JWT offline decoding, and native macOS AirDrop / Share picker.
-- **Secret Guard & Visual Auto-Rules**: Blocks leaked API keys (`sk-`, `ghp_`, `AKIA`), PEM private keys, and custom user-defined regex rules; strips URL tracking parameters (`utm_*`, `fbclid`, `spm`, plus custom params); compresses oversized screenshots.
-- **Paste Stack, Pinboards, Tab Preview & Themes**: Global sequential paste (`⌘⇧B`) with frosted HUD feedback, cursor-following Quick Panel with `Tab` mini preview drawer, customizable appearance/accent/density, Pinboard group pills (`⌘1–5`), `⌘D` / `⌘⌫` shortcuts, and optional system sound feedback.
-- **SQLite3 + FTS5 10k-Scale Engine & Open Automation**: O(1) incremental SQLite writes benchmarked at 10,000 entries, `clipstack://` URL Scheme, native `AppIntents` Shortcuts, optional local Ollama / OpenAI-compatible AI transforms (off by default), folder snippet sync, and full Chinese / English UI.
+- **Developer Smart Preview, Diff, Image Redaction & AirDrop**: Built-in syntax highlighting, Markdown render toggle, two-item **line-level Text Diff**, interactive **Mosaic / Gaussian Blur / Crop** screenshot editor (`CoreImage`/`CoreGraphics`), 1:1 zoom & Save As, Unix timestamp & JWT decoding, and native AirDrop share.
+- **Touch ID Encrypted Vault, Secret Guard & Auto-Rules**: Lock sensitive items with **AES-256-GCM + Touch ID** (auto-clear clipboard after paste) and **Burn-After-Paste**; blocks leaked API keys (`sk-`, `ghp_`, `AKIA`), PEM keys & custom regexes; strips URL trackers.
+- **Paste Stack, Pinboards, Geek Search & Inline Snippet Expander**: Global sequential paste (`⌘⇧B`) with HUD, `Tab` preview drawer, structured search directives (`app:`, `type:`, `group:`, `is:fav`, `is:locked`, `has:ocr`), and optional **TextExpander-style inline snippet expansion** (`;alias` + Space).
+- **SQLite3 + FTS5 10k-Scale Engine, Shell Scripts & Open Automation**: O(1) incremental SQLite writes benchmarked at 10,000 entries, custom `/bin/zsh` transform scripts, `clipstack://` URL Scheme, native `AppIntents` Shortcuts, optional local Ollama / OpenAI-compatible AI transforms, folder sync, and full Chinese / English UI.
 
 ## Keyboard Shortcuts
 

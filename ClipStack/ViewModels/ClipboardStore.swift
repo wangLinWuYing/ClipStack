@@ -176,6 +176,16 @@ final class ClipboardStore: ObservableObject {
             defaults.set(vaultAutoClearSeconds, forKey: Self.vaultAutoClearKey)
         }
     }
+    @Published var enableSnippetExpansion: Bool {
+        didSet {
+            defaults.set(enableSnippetExpansion, forKey: Self.enableSnippetExpansionKey)
+        }
+    }
+    @Published var snippetTriggerPrefix: String {
+        didSet {
+            defaults.set(snippetTriggerPrefix, forKey: Self.snippetTriggerPrefixKey)
+        }
+    }
     @Published var pendingSearchQuery: String?
     @Published var ignoreSensitivePasteboard: Bool {
         didSet {
@@ -243,6 +253,8 @@ final class ClipboardStore: ObservableObject {
     private static let aiConfigKey = "clipstack.aiConfig.v1"
     private static let customScriptsKey = "clipstack.customScripts.v1"
     private static let vaultAutoClearKey = "clipstack.vaultAutoClear.v1"
+    private static let enableSnippetExpansionKey = "clipstack.enableSnippetExpansion.v1"
+    private static let snippetTriggerPrefixKey = "clipstack.snippetTriggerPrefix.v1"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -337,6 +349,8 @@ final class ClipboardStore: ObservableObject {
         }
         self.vaultAutoClearSeconds = defaults.object(forKey: Self.vaultAutoClearKey) != nil
             ? defaults.integer(forKey: Self.vaultAutoClearKey) : 30
+        self.enableSnippetExpansion = defaults.bool(forKey: Self.enableSnippetExpansionKey)
+        self.snippetTriggerPrefix = defaults.string(forKey: Self.snippetTriggerPrefixKey) ?? ";"
 
         if defaults.object(forKey: Self.ignoreSensitiveKey) != nil {
             self.ignoreSensitivePasteboard = defaults.bool(forKey: Self.ignoreSensitiveKey)
@@ -889,6 +903,39 @@ final class ClipboardStore: ObservableObject {
         pasteboard.clearContents()
         pasteboard.setString(string, forType: .string)
         lastChangeCount = pasteboard.changeCount
+    }
+
+    func copyImage(_ image: NSImage) {
+        pasteboard.clearContents()
+        pasteboard.writeObjects([image])
+        lastChangeCount = pasteboard.changeCount
+        playFeedbackSound(stackPop: false)
+    }
+
+    func updateImage(_ entry: ClipboardEntry, newImage: NSImage) {
+        guard let index = entries.firstIndex(where: { $0.id == entry.id }),
+              let rawPNG = newImage.pngData else { return }
+        let optimized = ClipboardStorage.optimizeImageData(
+            rawPNG,
+            maxDimension: maxImageDimension,
+            compressLarge: compressLargeImages
+        )
+        let oldFile = entries[index].imageFileName
+        let newID = UUID()
+        guard let newFile = storage.saveImageData(optimized.data, for: newID, fileExtension: optimized.fileExtension) else { return }
+        storage.deleteImage(fileName: oldFile)
+        entries[index].imageFileName = newFile
+        entries[index].imageData = nil
+        entries[index].imageWidth = optimized.width
+        entries[index].imageHeight = optimized.height
+        entries[index].imageByteCount = optimized.data.count
+        entries[index].imageHash = ClipboardStorage.sha256Hex(for: optimized.data)
+        entries[index].ocrText = nil
+        entries[index].detectedBarcodes = []
+        storage.upsertEntry(entries[index], fallbackAll: { self.entries })
+        if enableImageOCR {
+            runOCR(for: entries[index])
+        }
     }
 
     var canPaste: Bool { AXIsProcessTrusted() }

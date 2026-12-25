@@ -338,6 +338,21 @@ struct ClipStackSettings: View {
                 }
             }
 
+            Section(L10n.text("全局短语原地展开（轻量 TextExpander · 默认关闭）", en: "Inline Snippet Expansion (Off by Default)")) {
+                Toggle(isOn: $store.enableSnippetExpansion) {
+                    Label(L10n.text("输入触发词自动展开常用短语", en: "Auto-Expand Snippets Inline"), systemImage: "text.badge.checkmark")
+                    Text(L10n.text("需开启辅助功能权限。在任意应用输入「\(store.snippetTriggerPrefix)别名」后按空格或 Tab 自动替换（支持 {{date}}/{{uuid}}）。", en: "Requires Accessibility. Type '\(store.snippetTriggerPrefix)alias' + Space/Tab in any app to expand inline."))
+                }
+                if store.enableSnippetExpansion {
+                    Picker(L10n.text("触发前缀", en: "Trigger Prefix"), selection: $store.snippetTriggerPrefix) {
+                        Text("; （例如 ;email）").tag(";")
+                        Text(": （例如 :email）").tag(":")
+                        Text("/ （例如 /email）").tag("/")
+                        Text("!! （例如 !!email）").tag("!!")
+                    }
+                }
+            }
+
             Section(L10n.text("自定义 Shell 转换脚本管道", en: "Custom Shell Transform Scripts")) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(L10n.text("将选中文本通过 stdin 传入 zsh 命令并取 stdout 结果。", en: "Pipes selected text via stdin to /bin/zsh and captures stdout."))
