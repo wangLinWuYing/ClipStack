@@ -55,6 +55,7 @@ final class ClipboardStore: ObservableObject {
     @Published private(set) var entries: [ClipboardEntry] = []
     @Published private(set) var pasteStack: [ClipboardEntry] = []
     @Published private(set) var ocrInProgressIDs: Set<UUID> = []
+    @Published private(set) var unlockedVaultTexts: [UUID: String] = [:]
     @Published var isStackRecording = false
     @Published var stackModeFIFO = true
     @Published private(set) var isPaused = false
@@ -163,6 +164,18 @@ final class ClipboardStore: ObservableObject {
             }
         }
     }
+    @Published var customScripts: [CustomScriptAction] {
+        didSet {
+            if let data = try? JSONEncoder().encode(customScripts) {
+                defaults.set(data, forKey: Self.customScriptsKey)
+            }
+        }
+    }
+    @Published var vaultAutoClearSeconds: Int {
+        didSet {
+            defaults.set(vaultAutoClearSeconds, forKey: Self.vaultAutoClearKey)
+        }
+    }
     @Published var pendingSearchQuery: String?
     @Published var ignoreSensitivePasteboard: Bool {
         didSet {
@@ -199,6 +212,7 @@ final class ClipboardStore: ObservableObject {
     var onStackHotKeyChange: ((HotKeyShortcut) -> Bool)?
 
     let storage: ClipboardStorage
+    let vault: VaultCrypto
     private let defaults: UserDefaults
     private let pasteboard = NSPasteboard.general
     private var timer: Timer?
@@ -227,6 +241,8 @@ final class ClipboardStore: ObservableObject {
     private static let customSecretPatternsKey = "clipstack.customSecretPatterns.v1"
     private static let customTrackingParamsKey = "clipstack.customTrackingParams.v1"
     private static let aiConfigKey = "clipstack.aiConfig.v1"
+    private static let customScriptsKey = "clipstack.customScripts.v1"
+    private static let vaultAutoClearKey = "clipstack.vaultAutoClear.v1"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -251,9 +267,15 @@ final class ClipboardStore: ObservableObject {
         "de.petermaurer.TransientPasteboardType"
     ]
 
-    init(storage: ClipboardStorage = .shared, defaults: UserDefaults = .standard, migrateLegacy: Bool = true) {
+    init(
+        storage: ClipboardStorage = .shared,
+        defaults: UserDefaults = .standard,
+        migrateLegacy: Bool = true,
+        vault: VaultCrypto = .shared
+    ) {
         self.storage = storage
         self.defaults = defaults
+        self.vault = vault
 
         if let data = defaults.data(forKey: Self.hotKeyStorageKey),
            let savedShortcut = try? JSONDecoder().decode(HotKeyShortcut.self, from: data) {
@@ -307,6 +329,14 @@ final class ClipboardStore: ObservableObject {
         } else {
             self.aiConfig = .defaultOllama
         }
+        if let scriptData = defaults.data(forKey: Self.customScriptsKey),
+           let decodedScripts = try? JSONDecoder().decode([CustomScriptAction].self, from: scriptData) {
+            self.customScripts = decodedScripts
+        } else {
+            self.customScripts = CustomScriptAction.presets
+        }
+        self.vaultAutoClearSeconds = defaults.object(forKey: Self.vaultAutoClearKey) != nil
+            ? defaults.integer(forKey: Self.vaultAutoClearKey) : 30
 
         if defaults.object(forKey: Self.ignoreSensitiveKey) != nil {
             self.ignoreSensitivePasteboard = defaults.bool(forKey: Self.ignoreSensitiveKey)
@@ -412,14 +442,11 @@ final class ClipboardStore: ObservableObject {
         sourceApp: String? = nil,
         group: String? = nil
     ) -> [ClipboardEntry] {
-        let normalizedQuery = search
-            .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
-            .lowercased()
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let terms = normalizedQuery.split(whereSeparator: \.isWhitespace)
+        let parsed = SearchQueryParser.parse(search)
+        let normalizedQuery = parsed.rawKeywords
         let useFTS = entries.count > 400
-            && !terms.isEmpty
-            && terms.allSatisfy { $0.count >= 3 && $0.allSatisfy(\.isASCII) }
+            && !parsed.terms.isEmpty
+            && parsed.terms.allSatisfy { $0.count >= 3 && $0.allSatisfy(\.isASCII) }
         let ftsCandidateIDs: Set<UUID>? = useFTS ? storage.ftsSearchIDs(query: normalizedQuery) : nil
 
         let filtered = entries.filter { entry in
@@ -427,12 +454,10 @@ final class ClipboardStore: ObservableObject {
                   kind == nil || kind == entry.kind,
                   sourceApp == nil || entry.sourceApp == sourceApp,
                   group == nil || entry.snippetGroup == group else { return false }
-            if terms.isEmpty { return true }
             if let ftsCandidateIDs, !ftsCandidateIDs.contains(entry.id) {
                 return false
             }
-            let content = entry.searchableText
-            return terms.allSatisfy { content.contains($0) }
+            return parsed.matches(entry)
         }
         guard !normalizedQuery.isEmpty else { return filtered }
         return filtered.sorted { lhs, rhs in
@@ -442,6 +467,94 @@ final class ClipboardStore: ObservableObject {
             let rhsRank = rhsAlias == normalizedQuery ? 2 : (rhsAlias.hasPrefix(normalizedQuery) ? 1 : 0)
             return lhsRank > rhsRank
         }
+    }
+
+    // MARK: - Vault Encryption, Burn-After-Paste & Custom Scripts
+
+    @discardableResult
+    func lockEntry(_ entry: ClipboardEntry) -> Bool {
+        guard let index = entries.firstIndex(where: { $0.id == entry.id }),
+              !entries[index].isLocked,
+              entries[index].kind == .text || entries[index].kind == .link || entries[index].kind == .color else {
+            return false
+        }
+        let secret = entries[index].plainTextValue
+        guard !secret.isEmpty, let cipher = try? vault.encrypt(secret) else { return false }
+        storage.deleteRichData(fileName: entries[index].rtfFileName)
+        storage.deleteRichData(fileName: entries[index].htmlFileName)
+        entries[index].rtfFileName = nil
+        entries[index].htmlFileName = nil
+        entries[index].text = nil
+        entries[index].isLocked = true
+        entries[index].encryptedPayload = cipher
+        entries[index].isFavorite = true
+        unlockedVaultTexts.removeValue(forKey: entry.id)
+        storage.upsertEntry(entries[index], fallbackAll: { self.entries })
+        return true
+    }
+
+    func decryptEntryInMemory(_ entry: ClipboardEntry) -> String? {
+        guard let cipher = entry.encryptedPayload else { return nil }
+        return try? vault.decrypt(cipher)
+    }
+
+    func unlockEntryWithAuth(_ entry: ClipboardEntry) async -> Result<String, VaultError> {
+        if let cached = unlockedVaultTexts[entry.id] {
+            return .success(cached)
+        }
+        let reason = L10n.text("验证身份以解锁 ClipStack 加密条目", en: "Authenticate to unlock encrypted ClipStack entry")
+        let auth = await VaultCrypto.authenticate(reason: reason)
+        switch auth {
+        case .failure(let err):
+            return .failure(err)
+        case .success:
+            guard let plaintext = decryptEntryInMemory(entry) else {
+                return .failure(.decryptionFailed)
+            }
+            unlockedVaultTexts[entry.id] = plaintext
+            return .success(plaintext)
+        }
+    }
+
+    func relockEntry(_ id: UUID) {
+        unlockedVaultTexts.removeValue(forKey: id)
+    }
+
+    func relockAllVaultEntries() {
+        unlockedVaultTexts.removeAll()
+    }
+
+    func removeLockWithAuth(_ entry: ClipboardEntry) async -> Result<Void, VaultError> {
+        let unlocked = await unlockEntryWithAuth(entry)
+        switch unlocked {
+        case .failure(let err):
+            return .failure(err)
+        case .success(let plaintext):
+            guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return .success(()) }
+            entries[index].text = plaintext
+            entries[index].isLocked = false
+            entries[index].encryptedPayload = nil
+            unlockedVaultTexts.removeValue(forKey: entry.id)
+            storage.upsertEntry(entries[index], fallbackAll: { self.entries })
+            return .success(())
+        }
+    }
+
+    func toggleBurnAfterPaste(_ entry: ClipboardEntry) {
+        guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        entries[index].burnAfterPaste.toggle()
+        storage.upsertEntry(entries[index], fallbackAll: { self.entries })
+    }
+
+    func addCustomScript(name: String, command: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let c = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty, !c.isEmpty else { return }
+        customScripts.append(CustomScriptAction(name: n, command: c))
+    }
+
+    func removeCustomScript(_ id: UUID) {
+        customScripts.removeAll { $0.id == id }
     }
 
     func availableSnippetGroups() -> [String] {
@@ -781,6 +894,30 @@ final class ClipboardStore: ObservableObject {
     var canPaste: Bool { AXIsProcessTrusted() }
 
     func paste(_ entry: ClipboardEntry, into app: NSRunningApplication?, plainText: Bool = false) {
+        if entry.isLocked {
+            Task { [weak self] in
+                guard let self else { return }
+                let result = await self.unlockEntryWithAuth(entry)
+                if case .success(let secret) = result {
+                    self.copyRawString(secret)
+                    let clearChangeCount = self.lastChangeCount
+                    self.pasteCurrentPasteboard(into: app)
+                    if self.vaultAutoClearSeconds > 0 {
+                        let delay = self.vaultAutoClearSeconds
+                        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(delay)) { [weak self] in
+                            guard let self, self.pasteboard.changeCount == clearChangeCount else { return }
+                            self.pasteboard.clearContents()
+                            self.lastChangeCount = self.pasteboard.changeCount
+                        }
+                    }
+                    if entry.burnAfterPaste {
+                        self.delete(entry)
+                    }
+                }
+            }
+            return
+        }
+
         if plainText {
             let currentClip = pasteboard.string(forType: .string)
             let expanded = TextTransformer.expandTemplate(entry.plainTextValue, clipboard: currentClip)
@@ -789,6 +926,14 @@ final class ClipboardStore: ObservableObject {
             copy(entry)
         }
         pasteCurrentPasteboard(into: app)
+        if entry.burnAfterPaste {
+            delete(entry)
+            HUDPanelController.shared.show(
+                icon: "flame.fill",
+                title: L10n.text("阅后即焚：已从历史移除", en: "Burned After Paste"),
+                tint: .orange
+            )
+        }
     }
 
     func pasteRawString(_ string: String, into app: NSRunningApplication?) {

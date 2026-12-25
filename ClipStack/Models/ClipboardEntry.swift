@@ -22,6 +22,9 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     var detectedBarcodes: [String]
     var rtfFileName: String?
     var htmlFileName: String?
+    var isLocked: Bool
+    var encryptedPayload: Data?
+    var burnAfterPaste: Bool
 
     init(
         id: UUID = UUID(),
@@ -43,7 +46,10 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         ocrText: String? = nil,
         detectedBarcodes: [String] = [],
         rtfFileName: String? = nil,
-        htmlFileName: String? = nil
+        htmlFileName: String? = nil,
+        isLocked: Bool = false,
+        encryptedPayload: Data? = nil,
+        burnAfterPaste: Bool = false
     ) {
         self.id = id
         self.kind = kind
@@ -65,6 +71,9 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         self.detectedBarcodes = detectedBarcodes
         self.rtfFileName = rtfFileName
         self.htmlFileName = htmlFileName
+        self.isLocked = isLocked
+        self.encryptedPayload = encryptedPayload
+        self.burnAfterPaste = burnAfterPaste
     }
 
     var hasRichFormat: Bool {
@@ -72,6 +81,9 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     }
 
     var preview: String {
+        if isLocked {
+            return L10n.text("🔒 已加密（需 Touch ID 解锁）", en: "🔒 Encrypted (Touch ID required)")
+        }
         switch kind {
         case .text, .link:
             let collapsed = (text ?? "").clipStackCollapsed
@@ -87,6 +99,9 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     }
 
     var detailText: String {
+        if isLocked {
+            return L10n.text("该条目已使用 AES-256-GCM 加密保护。", en: "This entry is encrypted with AES-256-GCM.")
+        }
         switch kind {
         case .text, .link:
             return text ?? ""
@@ -162,6 +177,9 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     }
 
     var duplicateKey: String {
+        if isLocked {
+            return "locked:\(id.uuidString)"
+        }
         switch kind {
         case .text:
             return "text:\(text ?? "")"
@@ -211,7 +229,14 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     }
 
     var searchableText: String {
-        [
+        if isLocked {
+            return [alias, snippetGroup, sourceApp, "vault", "locked", "加密", kind.title, kind.rawValue]
+                .compactMap { $0 }
+                .joined(separator: " ")
+                .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+                .lowercased()
+        }
+        return [
             alias,
             snippetGroup,
             ocrText,
@@ -329,6 +354,9 @@ extension ClipboardEntry {
         detectedBarcodes = try container.decodeIfPresent([String].self, forKey: .detectedBarcodes) ?? []
         rtfFileName = try container.decodeIfPresent(String.self, forKey: .rtfFileName)
         htmlFileName = try container.decodeIfPresent(String.self, forKey: .htmlFileName)
+        isLocked = try container.decodeIfPresent(Bool.self, forKey: .isLocked) ?? false
+        encryptedPayload = try container.decodeIfPresent(Data.self, forKey: .encryptedPayload)
+        burnAfterPaste = try container.decodeIfPresent(Bool.self, forKey: .burnAfterPaste) ?? false
     }
 }
 

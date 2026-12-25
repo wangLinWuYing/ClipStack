@@ -113,7 +113,14 @@ struct ClipboardPanelView: View {
                                     isRunningOCR: store.ocrInProgressIDs.contains(selected.id),
                                     runOCR: { store.runOCR(for: selected) },
                                     itemProvider: { selected.itemProvider(storage: store.storage) },
-                                    aiConfig: store.aiConfig
+                                    aiConfig: store.aiConfig,
+                                    customScripts: store.customScripts,
+                                    unlockedText: store.unlockedVaultTexts[selected.id],
+                                    onLock: { store.lockEntry(selected) },
+                                    onUnlock: { await store.unlockEntryWithAuth(selected) },
+                                    onRelock: { store.relockEntry(selected.id) },
+                                    onRemoveLock: { await store.removeLockWithAuth(selected) },
+                                    onToggleBurn: { store.toggleBurnAfterPaste(selected) }
                                 )
                                 .id(selected.id)
                                 .transition(.opacity)
@@ -666,7 +673,7 @@ struct ClipboardPanelView: View {
                         store.runOCR(for: entry)
                     }
                 }
-                if (entry.kind == .text || entry.kind == .link), let text = entry.text, !text.isEmpty {
+                if (entry.kind == .text || entry.kind == .link), let text = entry.text, !text.isEmpty, !entry.isLocked {
                     Menu(L10n.text("文本转换并复制", en: "Transform & Copy")) {
                         ForEach(TextTransformer.availableActions(for: text)) { action in
                             Button(action.title) {
@@ -676,9 +683,34 @@ struct ClipboardPanelView: View {
                                 }
                             }
                         }
+                        if !store.customScripts.isEmpty {
+                            Divider()
+                            ForEach(store.customScripts) { script in
+                                Button(script.name) {
+                                    let cmd = script.command
+                                    Task {
+                                        let out = try? await Task.detached(priority: .userInitiated) {
+                                            try CustomScriptRunner.run(command: cmd, input: text)
+                                        }.value
+                                        if let out {
+                                            store.copyRawString(out)
+                                            copiedID = entry.id
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 Divider()
+                if !entry.isLocked && (entry.kind == .text || entry.kind == .link || entry.kind == .color) {
+                    Button(L10n.text("移入加密保险箱（Touch ID）", en: "Lock in Vault (Touch ID)")) {
+                        store.lockEntry(entry)
+                    }
+                }
+                Button(entry.burnAfterPaste ? L10n.text("取消阅后即焚", en: "Disable Burn After Paste") : L10n.text("设为阅后即焚", en: "Burn After Paste")) {
+                    store.toggleBurnAfterPaste(entry)
+                }
                 Button(L10n.text("加入粘贴栈", en: "Add to Paste Stack")) { store.enqueueToStack(entry) }
                 Button(entry.isFavorite ? L10n.text("取消收藏", en: "Unfavorite") : L10n.text("收藏", en: "Favorite")) { store.toggleFavorite(entry) }
                 Button(L10n.text("删除", en: "Delete"), role: .destructive) { store.delete(entry) }
@@ -834,6 +866,8 @@ private struct HistoryRow: View {
                 }
             }
             Spacer(minLength: 0)
+            if entry.isLocked { Image(systemName: "lock.fill").font(.caption).foregroundStyle(tint) }
+            if entry.burnAfterPaste { Image(systemName: "flame.fill").font(.caption).foregroundStyle(.orange) }
             if entry.isFavorite { Image(systemName: "star.fill").font(.caption).foregroundStyle(.orange) }
             if quick, let source = entry.sourceApp {
                 Text(source).lineLimit(1).frame(maxWidth: 100, alignment: .trailing)

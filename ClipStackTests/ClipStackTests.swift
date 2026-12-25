@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import CryptoKit
 import XCTest
 @testable import ClipStack
 
@@ -604,5 +605,46 @@ final class ClipStackTests: XCTestCase {
         let upsertMs = (CFAbsoluteTimeGetCurrent() - upsertStart) * 1000
         XCTAssertEqual(storage.database.count(), totalCount + 1)
         XCTAssertLessThan(upsertMs, 100.0, "Incremental upsert on 10k DB took \(upsertMs)ms")
+    }
+
+    // MARK: - v1.7.0: Vault AES-GCM Crypto, Search Syntax & Custom Shell Scripts
+
+    func testVaultAESGCMEncryptionAndLockEntry() throws {
+        let testKey = SymmetricKey(size: .bits256)
+        let vault = VaultCrypto(key: testKey)
+        let vaultStore = ClipboardStore(storage: storage, defaults: testDefaults, migrateLegacy: false, vault: vault)
+
+        let entry = ClipboardEntry(kind: .text, text: "super-secret-recovery-code-9988", sourceApp: "Notes", alias: "recovery")
+        vaultStore.add(entry)
+        XCTAssertTrue(vaultStore.lockEntry(entry))
+
+        let locked = vaultStore.entries.first!
+        XCTAssertTrue(locked.isLocked)
+        XCTAssertNil(locked.text)
+        XCTAssertNotNil(locked.encryptedPayload)
+        XCTAssertFalse(locked.searchableText.contains("9988"))
+        XCTAssertTrue(locked.searchableText.contains("recovery"))
+
+        let decrypted = vaultStore.decryptEntryInMemory(locked)
+        XCTAssertEqual(decrypted, "super-secret-recovery-code-9988")
+    }
+
+    func testGeekSearchQueryParserAndStoreFiltering() {
+        let e1 = ClipboardEntry(kind: .text, text: "docker compose up", sourceApp: "Terminal", isFavorite: true, snippetGroup: "Dev")
+        let e2 = ClipboardEntry(kind: .image, sourceApp: "Screenshot", ocrText: "502 Bad Gateway", detectedBarcodes: ["https://status.example.com"])
+        let e3 = ClipboardEntry(kind: .text, text: "temp otp", sourceApp: "Messages", burnAfterPaste: true)
+        store.add(e1)
+        store.add(e2)
+        store.add(e3)
+
+        XCTAssertEqual(store.results(search: "app:terminal docker", kind: nil, favoritesOnly: false).map(\.id), [e1.id])
+        XCTAssertEqual(store.results(search: "type:image has:ocr has:qr", kind: nil, favoritesOnly: false).map(\.id), [e2.id])
+        XCTAssertEqual(store.results(search: "group:dev is:fav", kind: nil, favoritesOnly: false).map(\.id), [e1.id])
+        XCTAssertEqual(store.results(search: "is:burn", kind: nil, favoritesOnly: false).map(\.id), [e3.id])
+    }
+
+    func testCustomShellScriptRunner() throws {
+        let output = try CustomScriptRunner.run(command: "sort -u", input: "banana\napple\nbanana")
+        XCTAssertEqual(output, "apple\nbanana")
     }
 }

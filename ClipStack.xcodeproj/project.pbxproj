@@ -36,6 +36,9 @@
 		B028 /* AppAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = A028 /* AppAppearance.swift */; };
 		B029 /* URLCommandRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A029 /* URLCommandRouter.swift */; };
 		B030 /* AITransformService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A030 /* AITransformService.swift */; };
+		B031 /* VaultCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = A031 /* VaultCrypto.swift */; };
+		B032 /* SearchQueryParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = A032 /* SearchQueryParser.swift */; };
+		B033 /* CustomScriptRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A033 /* CustomScriptRunner.swift */; };
 		B101 /* ClipStackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A101 /* ClipStackTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -81,6 +84,9 @@
 		A028 /* AppAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppAppearance.swift; sourceTree = "<group>"; };
 		A029 /* URLCommandRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLCommandRouter.swift; sourceTree = "<group>"; };
 		A030 /* AITransformService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AITransformService.swift; sourceTree = "<group>"; };
+		A031 /* VaultCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultCrypto.swift; sourceTree = "<group>"; };
+		A032 /* SearchQueryParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchQueryParser.swift; sourceTree = "<group>"; };
+		A033 /* CustomScriptRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomScriptRunner.swift; sourceTree = "<group>"; };
 		A101 /* ClipStackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipStackTests.swift; sourceTree = "<group>"; };
 		PROD2 /* ClipStackTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ClipStackTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -164,6 +170,9 @@
 				A028,
 				A029,
 				A030,
+				A031,
+				A032,
+				A033,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -305,6 +314,9 @@
 				B028,
 				B029,
 				B030,
+				B031,
+				B032,
+				B033,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -447,7 +459,7 @@
 				CODE_SIGN_ENTITLEMENTS = "";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -458,7 +470,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.6.0;
+				MARKETING_VERSION = 1.7.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.ClipStack;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -472,7 +484,7 @@
 				CODE_SIGN_ENTITLEMENTS = "";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -483,7 +495,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.6.0;
+				MARKETING_VERSION = 1.7.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.ClipStack;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -496,10 +508,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.6.0;
+				MARKETING_VERSION = 1.7.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.ClipStackTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -512,10 +524,10 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 16;
+				CURRENT_PROJECT_VERSION = 17;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.6.0;
+				MARKETING_VERSION = 1.7.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.local.ClipStackTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;

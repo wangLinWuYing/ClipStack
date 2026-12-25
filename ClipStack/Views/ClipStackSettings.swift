@@ -14,6 +14,8 @@ struct ClipStackSettings: View {
     @State private var newSecretPattern = ""
     @State private var secretPatternError: String?
     @State private var newTrackingParam = ""
+    @State private var newScriptName = ""
+    @State private var newScriptCommand = ""
     @State private var diskUsage: Int64 = 0
     @State private var backupMessage: String?
     @State private var checkingUpdate = false
@@ -122,6 +124,7 @@ struct ClipStackSettings: View {
                     }
                 }
                 LabeledContent(L10n.text("搜索", en: "Search"), value: "⌘ F")
+                LabeledContent(L10n.text("极客搜索语法", en: "Search Directives"), value: "app:  type:  group:  is:fav  is:locked  has:ocr")
                 LabeledContent(L10n.text("选择记录", en: "Select Item"), value: "↑  ↓")
                 LabeledContent(L10n.text("粘贴选中项", en: "Paste Selected"), value: "↩")
                 LabeledContent(L10n.text("纯文本粘贴选中项", en: "Paste Plain Text"), value: "⇧ ↩")
@@ -143,6 +146,13 @@ struct ClipStackSettings: View {
                 Toggle(isOn: $store.enableSecretGuard) {
                     Label(L10n.text("敏感凭据正则防火墙（Secret Guard）", en: "Secret Guard (Regex Filter)"), systemImage: "key.slash")
                     Text(L10n.text("自动拦截 API Key（sk-/ghp_/AKIA）与私钥 PEM，防止误存历史。", en: "Automatically blocks API keys (sk-, ghp_, AKIA) and PEM private keys."))
+                }
+
+                Picker(L10n.text("加密保险箱粘贴后自动清空剪贴板", en: "Vault Auto-Clear Clipboard"), selection: $store.vaultAutoClearSeconds) {
+                    Text(L10n.text("不自动清空", en: "Disabled")).tag(0)
+                    Text(L10n.text("15 秒后清空", en: "After 15s")).tag(15)
+                    Text(L10n.text("30 秒后清空", en: "After 30s")).tag(30)
+                    Text(L10n.text("60 秒后清空", en: "After 60s")).tag(60)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -328,6 +338,40 @@ struct ClipStackSettings: View {
                 }
             }
 
+            Section(L10n.text("自定义 Shell 转换脚本管道", en: "Custom Shell Transform Scripts")) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L10n.text("将选中文本通过 stdin 传入 zsh 命令并取 stdout 结果。", en: "Pipes selected text via stdin to /bin/zsh and captures stdout."))
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        TextField(L10n.text("脚本名称（如 jq 格式化）", en: "Name (e.g. jq pretty)"), text: $newScriptName)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 140)
+                        TextField(L10n.text("命令（如 jq .）", en: "Command (e.g. jq .)"), text: $newScriptCommand)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { addCustomScriptItem() }
+                        Button(L10n.text("添加", en: "Add")) { addCustomScriptItem() }
+                            .disabled(newScriptName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || newScriptCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    ForEach(store.customScripts) { script in
+                        HStack(spacing: 8) {
+                            Image(systemName: "terminal").foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(script.name).font(.system(size: 12.5, weight: .medium))
+                                Text(script.command).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button {
+                                store.removeCustomScript(script.id)
+                            } label: {
+                                Image(systemName: "trash").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+
             Section(L10n.text("本地 AI 快捷处理（可选 · 默认关闭）", en: "Optional AI Transforms (Off by Default)")) {
                 Toggle(isOn: $store.aiConfig.enabled) {
                     Label(L10n.text("启用 AI 快捷转换（翻译 / 摘要 / 解释代码 / 润色）", en: "Enable AI Transforms"), systemImage: "sparkles")
@@ -486,6 +530,12 @@ struct ClipStackSettings: View {
                 store.syncSnippetsNow()
             }
         }
+    }
+
+    private func addCustomScriptItem() {
+        store.addCustomScript(name: newScriptName, command: newScriptCommand)
+        newScriptName = ""
+        newScriptCommand = ""
     }
 
     private func addCustomSecretRegex() {

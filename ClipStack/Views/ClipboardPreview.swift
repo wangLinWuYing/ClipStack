@@ -66,6 +66,13 @@ struct ClipboardPreview: View {
     let runOCR: () -> Void
     let itemProvider: () -> NSItemProvider
     var aiConfig: AIConfig = .defaultOllama
+    var customScripts: [CustomScriptAction] = []
+    var unlockedText: String? = nil
+    var onLock: (() -> Void)? = nil
+    var onUnlock: (() async -> Result<String, VaultError>)? = nil
+    var onRelock: (() -> Void)? = nil
+    var onRemoveLock: (() async -> Result<Void, VaultError>)? = nil
+    var onToggleBurn: (() -> Void)? = nil
 
     @State private var copiedTag: String?
     @State private var editingSnippet = false
@@ -80,6 +87,7 @@ struct ClipboardPreview: View {
     @State private var aiOutput: String?
     @State private var aiError: String?
     @State private var aiActionTitle: String = ""
+    @State private var vaultError: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -173,6 +181,16 @@ struct ClipboardPreview: View {
                                 Label(action.title, systemImage: action.icon)
                             }
                         }
+                        if !customScripts.isEmpty {
+                            Divider()
+                            ForEach(customScripts) { script in
+                                Button {
+                                    runCustomScript(script, text: text)
+                                } label: {
+                                    Label(script.name, systemImage: "terminal")
+                                }
+                            }
+                        }
                         if aiConfig.enabled {
                             Divider()
                             ForEach(AITransformAction.allCases) { aiAction in
@@ -256,6 +274,31 @@ struct ClipboardPreview: View {
                     }
                     .disabled(isRunningOCR)
                     .help(entry.ocrText == nil ? "识别图片中的文字（OCR）" : "重新识别图片文字")
+                }
+
+                if !entry.isLocked && (entry.kind == .text || entry.kind == .link || entry.kind == .color), let onLock {
+                    Button(action: onLock) {
+                        Image(systemName: "lock")
+                            .foregroundStyle(.secondary)
+                            .frame(width: 26, height: 28)
+                    }
+                    .help(L10n.text("移入加密保险箱（AES-256-GCM + Touch ID）", en: "Lock in Vault (AES-256-GCM + Touch ID)"))
+                } else if entry.isLocked, let onRelock, unlockedText != nil {
+                    Button(action: onRelock) {
+                        Image(systemName: "lock.open.fill")
+                            .foregroundStyle(.orange)
+                            .frame(width: 26, height: 28)
+                    }
+                    .help(L10n.text("重新锁定", en: "Re-lock"))
+                }
+
+                if let onToggleBurn {
+                    Button(action: onToggleBurn) {
+                        Image(systemName: entry.burnAfterPaste ? "flame.fill" : "flame")
+                            .foregroundStyle(entry.burnAfterPaste ? .orange : .secondary)
+                            .frame(width: 26, height: 28)
+                    }
+                    .help(entry.burnAfterPaste ? L10n.text("取消阅后即焚", en: "Disable Burn After Paste") : L10n.text("设为阅后即焚（粘贴一次后自动删除）", en: "Burn After Paste (delete after pasting once)"))
                 }
 
                 SharePickerButton(items: shareItems)
@@ -387,6 +430,91 @@ struct ClipboardPreview: View {
         }
     }
 
+    private var vaultContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let unlockedText {
+                HStack(spacing: 8) {
+                    Label(L10n.text("已通过身份验证解锁（仅驻留内存）", en: "Unlocked in Memory"), systemImage: "lock.open.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    if let onRelock {
+                        Button(L10n.text("立即锁定", en: "Lock Now"), action: onRelock)
+                            .buttonStyle(.bordered).controlSize(.small)
+                    }
+                    if let onRemoveLock {
+                        Button(L10n.text("解除加密", en: "Remove Encryption")) {
+                            Task {
+                                if case .failure(let err) = await onRemoveLock() {
+                                    vaultError = err.localizedDescription
+                                }
+                            }
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
+                    }
+                }
+                ScrollView {
+                    Text(verbatim: unlockedText)
+                        .font(.system(size: 15, design: .monospaced))
+                        .lineSpacing(5)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(14)
+                .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+            } else {
+                VStack(spacing: 14) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(Color.accentColor)
+                    Text(L10n.text("此条目已使用 AES-256-GCM 加密保护", en: "Protected by AES-256-GCM Vault"))
+                        .font(.headline)
+                    Text(L10n.text("明文不会写入磁盘，需通过 Touch ID 或系统密码解锁查看与粘贴。", en: "Plaintext is never stored on disk. Authenticate with Touch ID or password to reveal."))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 320)
+                    if let vaultError {
+                        Text(vaultError).font(.caption).foregroundStyle(.orange)
+                    }
+                    if let onUnlock {
+                        Button {
+                            vaultError = nil
+                            Task {
+                                if case .failure(let err) = await onUnlock() {
+                                    vaultError = err.localizedDescription
+                                }
+                            }
+                        } label: {
+                            Label(L10n.text("使用 Touch ID 解锁查看", en: "Unlock with Touch ID"), systemImage: "touchid")
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func runCustomScript(_ script: CustomScriptAction, text: String) {
+        runningAI = true
+        aiError = nil
+        aiOutput = nil
+        aiActionTitle = script.name
+        Task {
+            do {
+                let output = try await Task.detached(priority: .userInitiated) {
+                    try CustomScriptRunner.run(command: script.command, input: text)
+                }.value
+                runningAI = false
+                aiOutput = output
+            } catch {
+                runningAI = false
+                aiError = error.localizedDescription
+            }
+        }
+    }
+
     private func runAITransform(_ action: AITransformAction, text: String) {
         runningAI = true
         aiError = nil
@@ -448,7 +576,9 @@ struct ClipboardPreview: View {
     }
 
     @ViewBuilder private var content: some View {
-        if editingText && (entry.kind == .text || entry.kind == .link) {
+        if entry.isLocked {
+            vaultContent
+        } else if editingText && (entry.kind == .text || entry.kind == .link) {
             inlineEditor
         } else {
             switch entry.kind {
