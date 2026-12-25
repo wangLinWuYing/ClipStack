@@ -10,13 +10,22 @@ final class HUDPanelController {
     private var dismissTask: Task<Void, Never>?
 
     func show(icon: String, title: String, subtitle: String? = nil, tint: Color = .accentColor, duration: Double = 1.4) {
+        DispatchQueue.main.async { [weak self] in
+            self?.presentHUD(icon: icon, title: title, subtitle: subtitle, tint: tint, duration: duration)
+        }
+    }
+
+    private func presentHUD(icon: String, title: String, subtitle: String?, tint: Color, duration: Double) {
         dismissTask?.cancel()
 
         let content = HUDPillView(icon: icon, title: title, subtitle: subtitle, tint: tint)
         let hosting = NSHostingView(rootView: content)
+        hosting.sizingOptions = []
         let fitting = hosting.fittingSize
-        let width = max(190, min(fitting.width + 8, 380))
-        let height = max(44, fitting.height + 4)
+        let width = max(190, min(ceil(fitting.width) + 8, 380))
+        let height = max(44, ceil(fitting.height) + 4)
+        hosting.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        hosting.autoresizingMask = [.width, .height]
 
         let hudPanel: NSPanel
         if let existing = panel {

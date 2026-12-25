@@ -192,6 +192,11 @@ final class ClipboardStore: ObservableObject {
             defaults.set(onboardingCompleted, forKey: Self.onboardingCompletedKey)
         }
     }
+    @Published var autoPauseOnMeeting: Bool {
+        didSet {
+            defaults.set(autoPauseOnMeeting, forKey: Self.autoPauseOnMeetingKey)
+        }
+    }
     @Published var pendingSearchQuery: String?
     @Published var ignoreSensitivePasteboard: Bool {
         didSet {
@@ -262,6 +267,7 @@ final class ClipboardStore: ObservableObject {
     private static let enableSnippetExpansionKey = "clipstack.enableSnippetExpansion.v1"
     private static let snippetTriggerPrefixKey = "clipstack.snippetTriggerPrefix.v1"
     private static let onboardingCompletedKey = "clipstack.onboardingCompleted.v2"
+    private static let autoPauseOnMeetingKey = "clipstack.autoPauseOnMeeting.v1"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -359,6 +365,8 @@ final class ClipboardStore: ObservableObject {
         self.enableSnippetExpansion = defaults.bool(forKey: Self.enableSnippetExpansionKey)
         self.snippetTriggerPrefix = defaults.string(forKey: Self.snippetTriggerPrefixKey) ?? ";"
         self.onboardingCompleted = defaults.bool(forKey: Self.onboardingCompletedKey)
+        self.autoPauseOnMeeting = defaults.object(forKey: Self.autoPauseOnMeetingKey) != nil
+            ? defaults.bool(forKey: Self.autoPauseOnMeetingKey) : true
 
         if defaults.object(forKey: Self.ignoreSensitiveKey) != nil {
             self.ignoreSensitivePasteboard = defaults.bool(forKey: Self.ignoreSensitiveKey)
@@ -909,6 +917,23 @@ final class ClipboardStore: ObservableObject {
         if enableImageOCR, incoming.kind == .image, incoming.ocrText == nil {
             runOCR(for: incoming)
         }
+    }
+
+    /// 供 LocalSuite（如墨写）通过 `clipstack://save-snippet` 收藏常用短语。
+    @discardableResult
+    func saveExternalSnippet(text: String, alias: String? = nil, group: String? = nil) -> ClipboardEntry? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let entry = ClipboardEntry(
+            kind: .text,
+            text: trimmed,
+            sourceApp: "LocalSuite",
+            isFavorite: true,
+            alias: alias,
+            snippetGroup: group
+        )
+        add(entry)
+        return entry
     }
 
     // MARK: - Image OCR

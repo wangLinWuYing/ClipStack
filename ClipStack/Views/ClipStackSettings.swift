@@ -421,8 +421,16 @@ struct ClipStackSettings: View {
                 }
             }
 
-            Section(L10n.text("URL Scheme 外部联动", en: "URL Scheme Automation")) {
+            Section(L10n.text("LocalSuite 生态联动与 URL Scheme", en: "LocalSuite & URL Scheme Automation")) {
+                Toggle(isOn: $store.autoPauseOnMeeting) {
+                    Label(
+                        L10n.text("CalendarTodo 会前提醒时自动开启隐身暂停", en: "Auto-pause on CalendarTodo Meeting Alert"),
+                        systemImage: "eye.slash"
+                    )
+                    Text(L10n.text("会议开始前自动暂停监听，防止共享屏幕或投屏时暴露剪贴板。", en: "Prevents clipboard exposure during screen sharing."))
+                }
                 LabeledContent("打开 / 搜索", value: "clipstack://search?q=关键词")
+                LabeledContent("收藏外部短语", value: "clipstack://save-snippet?text=正文&group=分组")
                 LabeledContent("粘贴栈下一条", value: "clipstack://paste-next")
                 LabeledContent("隐身暂停 / 恢复", value: "clipstack://pause?minutes=5  ·  clipstack://resume")
             }

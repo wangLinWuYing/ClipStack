@@ -203,6 +203,17 @@ packaging/
 └── homebrew/clipstack.rb           # Homebrew Cask 打包模板
 ```
 
+## LocalSuite 原生效率生态
+
+ClipStack 是零依赖、纯本地 macOS 效率四件套的捕获与素材中枢，单品完全独立可用，与其他三款原生应用组合时自动解锁联动（严格遵守隐私红线：加密保险箱与阅后即焚条目绝不外发）：
+
+| 应用 | 定位 | 与 ClipStack 的联动 |
+| --- | --- | --- |
+| **ClipStack**（当前） | 剪贴板历史 · OCR · 粘贴栈 | `⌘K` 直发待办或墨写素材箱；支持 `clipstack://save-snippet` 接收外部短语 |
+| [CalendarTodo](https://github.com/wangLinWuYing/CalendarTodo) | 屏幕边缘日程 · 待办 · 番茄钟 | 会前强提醒自动开启 ClipStack 隐身暂停（防共享屏幕社死）；支持剪贴板 NLP 转待办 |
+| [墨写 MarkWrite](https://github.com/wangLinWuYing/MarkWrite) | 中文长篇 Markdown 写作 · EPUB | `⌘K` 一键追加素材至 `素材收集.md`；墨写选中句段一键收藏为 ClipStack 短语 |
+| [ActivityLogger](https://github.com/wangLinWuYing/ActivityLogger) | 加密操作节奏 · 专注块 · 复盘 | 仅统计匿名剪贴板变化次数，绝不读取剪贴板原文 |
+
 ## License
 
 本项目采用 [MIT License](LICENSE) 开源协议。

@@ -96,7 +96,9 @@ final class ClipboardPanelController: NSObject {
         panel.hasShadow = true
         panel.isMovableByWindowBackground = true
         panel.isReleasedWhenClosed = false
-        panel.contentView = NSHostingView(rootView: browser(quick: true))
+        let quickHost = NSHostingView(rootView: browser(quick: true))
+        quickHost.sizingOptions = []
+        panel.contentView = quickHost
         panel.onResign = { [weak self, weak panel] in
             guard let self, panel === self.quick else { return }
             self.dismissQuick()
@@ -234,7 +236,9 @@ final class ClipboardPanelController: NSObject {
                               backing: .buffered, defer: false)
         window.title = "ClipStack"
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: browser(quick: false))
+        let libHost = NSHostingView(rootView: browser(quick: false))
+        libHost.sizingOptions = []
+        window.contentView = libHost
         window.contentMinSize = NSSize(width: 760, height: 460)
         window.center()
         window.setFrameAutosaveName("ClipStackLibrary")

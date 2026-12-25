@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let hotKeyCenter = HotKeyCenter()
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var cancellables: Set<AnyCancellable> = []
+    private var suiteObservers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerHotKeys()
         configureMenuBar()
         observeStatusUpdates()
+        observeSuiteEvents()
         snippetExpander.updateEnabled(store.enableSnippetExpansion)
         store.startMonitoring()
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
@@ -70,6 +72,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             HUDPanelController.shared.show(icon: "eye.slash.fill", title: title, tint: .orange)
         case .resume:
             resumeMonitoring()
+        case .saveSnippet(let text, let alias, let group):
+            if let saved = store.saveExternalSnippet(text: text, alias: alias, group: group) {
+                HUDPanelController.shared.show(
+                    icon: "star.fill",
+                    title: L10n.text("已收藏为 ClipStack 短语", en: "Saved as ClipStack Snippet"),
+                    subtitle: saved.preview,
+                    tint: .indigo
+                )
+            }
         case .openSettings:
             showSettings()
         case .openInsights:
@@ -128,6 +139,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.snippetExpander.updateEnabled(enabled)
             }
             .store(in: &cancellables)
+    }
+
+    private func observeSuiteEvents() {
+        let obs = DistributedNotificationCenter.default().addObserver(
+            forName: LocalSuiteBridge.meetingStartingNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            Task { @MainActor [weak self] in
+                guard let self, self.store.autoPauseOnMeeting, !self.store.isPaused else { return }
+                let rawDuration = (note.userInfo?["durationMinutes"] as? Int) ?? 45
+                let pauseMinutes = max(15, min(120, rawDuration))
+                let title = (note.userInfo?["title"] as? String) ?? ""
+                self.store.pauseMonitoring(minutes: pauseMinutes)
+                HUDPanelController.shared.show(
+                    icon: "eye.slash.fill",
+                    title: L10n.text("会议即将开始：已自动隐身 \(pauseMinutes) 分钟", en: "Meeting Starting: Incognito for \(pauseMinutes)m"),
+                    subtitle: title.isEmpty ? nil : title,
+                    tint: .orange
+                )
+            }
+        }
+        suiteObservers.append(obs)
     }
 
     @objc private func statusClick() {

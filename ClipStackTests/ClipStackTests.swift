@@ -822,4 +822,38 @@ final class ClipStackTests: XCTestCase {
         XCTAssertTrue(pinAction.matches("snipaste 浮窗"))
         XCTAssertFalse(pinAction.matches("pin qr"))
     }
+
+    @MainActor
+    func testLocalSuiteBridgeAndSaveSnippet() {
+        let cmd = URLCommand.parse(URL(string: "clipstack://save-snippet?text=%E6%B5%8B%E8%AF%95%E7%9F%AD%E8%AF%AD&alias=t1&group=%E5%A2%A8%E5%86%99")!)
+        XCTAssertEqual(cmd, .saveSnippet(text: "测试短语", alias: "t1", group: "墨写"))
+
+        let normalEntry = ClipboardEntry(kind: .text, text: "明天下午3点 评审方案 !高", sourceApp: "WeChat")
+        XCTAssertNotNil(LocalSuiteBridge.sendableText(for: normalEntry))
+        XCTAssertEqual(
+            LocalSuiteBridge.calendarTodoAddURL(text: "明天下午3点 评审方案")?.scheme,
+            "calendartodo"
+        )
+        let mwURL = LocalSuiteBridge.markWriteAppendURL(text: "灵感片段", source: "WeChat")
+        XCTAssertEqual(mwURL?.scheme, "markwrite")
+        XCTAssertEqual(mwURL?.host, "append")
+
+        // 隐私红线：加密保险箱与阅后即焚条目禁止外发
+        let lockedEntry = ClipboardEntry(kind: .text, text: "secret", isLocked: true)
+        XCTAssertNil(LocalSuiteBridge.sendableText(for: lockedEntry))
+        let burnEntry = ClipboardEntry(kind: .text, text: "once", burnAfterPaste: true)
+        XCTAssertNil(LocalSuiteBridge.sendableText(for: burnEntry))
+
+        // 保存外部短语
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("clipstack-suite-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let storage = ClipboardStorage(directory: tempDir)
+        let defaults = UserDefaults(suiteName: "clipstack.suite.test.\(UUID().uuidString)")!
+        let store = ClipboardStore(storage: storage, defaults: defaults, migrateLegacy: false)
+        let saved = store.saveExternalSnippet(text: "潮汐邮局金句", alias: "tide", group: "潮汐邮局")
+        XCTAssertNotNil(saved)
+        XCTAssertEqual(store.entries.first?.isFavorite, true)
+        XCTAssertEqual(store.entries.first?.snippetGroup, "潮汐邮局")
+        XCTAssertEqual(store.entries.first?.alias, "tide")
+    }
 }

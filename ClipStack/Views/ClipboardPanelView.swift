@@ -1017,6 +1017,44 @@ struct ClipboardPanelView: View {
             }
         }
 
+        if let sendText = LocalSuiteBridge.sendableText(for: entry) {
+            if let todoURL = LocalSuiteBridge.calendarTodoAddURL(text: sendText) {
+                items.append(PaletteActionItem(
+                    id: "suite-send-calendartodo",
+                    title: L10n.text("发送到 CalendarTodo 待办", en: "Send to CalendarTodo as Todo"),
+                    subtitle: L10n.text("自动运行中英 NLP 时间与优先级解析", en: "Auto-parse date & priority via NLP"),
+                    icon: "checklist",
+                    keywords: "calendartodo todo task reminder schedule suite 待办 日程"
+                ) {
+                    NSWorkspace.shared.open(todoURL)
+                    HUDPanelController.shared.show(
+                        icon: "checklist",
+                        title: L10n.text("已发送到 CalendarTodo", en: "Sent to CalendarTodo"),
+                        subtitle: entry.preview,
+                        tint: .blue
+                    )
+                })
+            }
+
+            if let mwURL = LocalSuiteBridge.markWriteAppendURL(text: sendText, source: entry.sourceApp ?? "ClipStack") {
+                items.append(PaletteActionItem(
+                    id: "suite-send-markwrite",
+                    title: L10n.text("发送到墨写素材箱", en: "Send to MarkWrite Inbox"),
+                    subtitle: L10n.text("附来源与时间追加到素材收集.md", en: "Append with source & timestamp to MarkWrite"),
+                    icon: "doc.text.fill",
+                    keywords: "markwrite 墨写 write markdown note inbox suite 素材 写作"
+                ) {
+                    NSWorkspace.shared.open(mwURL)
+                    HUDPanelController.shared.show(
+                        icon: "doc.text.fill",
+                        title: L10n.text("已发送到墨写素材箱", en: "Sent to MarkWrite Inbox"),
+                        subtitle: entry.preview,
+                        tint: .indigo
+                    )
+                })
+            }
+        }
+
         items.append(PaletteActionItem(
             id: "insights",
             title: L10n.text("打开存储与使用洞察", en: "Open Storage & Usage Insights"),

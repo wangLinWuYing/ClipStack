@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 enum URLCommand: Equatable {
@@ -8,6 +9,7 @@ enum URLCommand: Equatable {
     case pasteNextStack
     case pause(minutes: Int?)
     case resume
+    case saveSnippet(text: String, alias: String?, group: String?)
     case openSettings
     case openInsights
 
@@ -41,10 +43,73 @@ enum URLCommand: Equatable {
             return .pause(minutes: minutes)
         case "resume":
             return .resume
+        case "save-snippet":
+            guard let text = queryItems.first(where: { $0.name == "text" })?.value?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+                  !text.isEmpty else { return nil }
+            let alias = queryItems.first(where: { $0.name == "alias" })?.value?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let group = queryItems.first(where: { $0.name == "group" })?.value?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return .saveSnippet(
+                text: text,
+                alias: (alias?.isEmpty == false) ? alias : nil,
+                group: (group?.isEmpty == false) ? group : nil
+            )
         case "settings":
             return .openSettings
         default:
             return nil
         }
+    }
+}
+
+/// LocalSuite 生态跨应用调用工具（严格遵循隐私红线：保险箱与阅后即焚条目禁止外发）。
+enum LocalSuiteBridge {
+    static let meetingStartingNotification = Notification.Name("com.wanglinwuying.suite.meeting.starting")
+
+    static func sendableText(for entry: ClipboardEntry) -> String? {
+        guard !entry.isLocked, !entry.burnAfterPaste else { return nil }
+        if let text = entry.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            return text
+        }
+        if let urlStr = entry.url?.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines), !urlStr.isEmpty {
+            return urlStr
+        }
+        if let ocr = entry.ocrText?.trimmingCharacters(in: .whitespacesAndNewlines), !ocr.isEmpty {
+            return ocr
+        }
+        return nil
+    }
+
+    static func calendarTodoAddURL(text: String) -> URL? {
+        let cleaned = text
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+        var comps = URLComponents()
+        comps.scheme = "calendartodo"
+        comps.host = "add"
+        comps.queryItems = [URLQueryItem(name: "title", value: String(cleaned.prefix(240)))]
+        return comps.url
+    }
+
+    static func markWriteAppendURL(text: String, source: String?) -> URL? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        var comps = URLComponents()
+        comps.scheme = "markwrite"
+        comps.host = "append"
+        var items = [URLQueryItem(name: "text", value: String(trimmed.prefix(4000)))]
+        if let source, !source.isEmpty {
+            items.append(URLQueryItem(name: "source", value: source))
+        }
+        comps.queryItems = items
+        return comps.url
+    }
+
+    static func isSchemeInstalled(_ scheme: String) -> Bool {
+        guard let url = URL(string: "\(scheme)://") else { return false }
+        return NSWorkspace.shared.urlForApplication(toOpen: url) != nil
     }
 }
