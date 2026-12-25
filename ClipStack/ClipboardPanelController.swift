@@ -88,6 +88,12 @@ final class ClipboardPanelController: NSObject {
         panel?.orderOut(nil)
     }
 
+    func pasteNextFromStack() {
+        let destination = previousApp
+        dismissQuick()
+        store.pasteNextFromStack(into: destination)
+    }
+
     private func browser(quick: Bool) -> ClipboardPanelView {
         ClipboardPanelView(store: store, quick: quick, close: { [weak self] in
             if quick { self?.dismissQuick() } else { self?.library.close() }
@@ -97,11 +103,16 @@ final class ClipboardPanelController: NSObject {
             self?.toggleQuick()
         }, openSettings: { [weak self] in
             self?.showSettings()
-        }, paste: { [weak self] entry in
+        }, paste: { [weak self] entry, plainText in
             guard let self else { return }
             let destination = self.previousApp
             if quick { self.dismissQuick() } else { self.library.orderOut(nil) }
-            self.store.paste(entry, into: destination)
+            self.store.paste(entry, into: destination, plainText: plainText)
+        }, pasteNextStack: { [weak self] in
+            guard let self else { return }
+            let destination = self.previousApp
+            if quick { self.dismissQuick() } else { self.library.orderOut(nil) }
+            self.store.pasteNextFromStack(into: destination)
         })
     }
 

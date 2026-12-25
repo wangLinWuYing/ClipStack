@@ -9,7 +9,7 @@ struct PanelSearch: NSViewRepresentable {
     @Binding var focused: Bool
     let quick: Bool
     let move: (Int) -> Void
-    let choose: (Int?) -> Void
+    let choose: (Int?, Bool) -> Void
     let escape: () -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -78,6 +78,10 @@ struct PanelSearch: NSViewRepresentable {
             }
             guard modifiers.isEmpty || modifiers == .shift else { return false }
             let key = Int(event.keyCode)
+            if modifiers == .shift, (key == kVK_Return || key == kVK_ANSI_KeypadEnter) {
+                owner.choose(nil, true)
+                return true
+            }
             if modifiers.isEmpty {
                 switch key {
                 case kVK_Escape: owner.escape()
@@ -85,11 +89,11 @@ struct PanelSearch: NSViewRepresentable {
                 case kVK_DownArrow: owner.move(1)
                 case kVK_LeftArrow where editor == nil: owner.move(-1)
                 case kVK_RightArrow where editor == nil: owner.move(1)
-                case kVK_Return, kVK_ANSI_KeypadEnter: owner.choose(nil)
+                case kVK_Return, kVK_ANSI_KeypadEnter: owner.choose(nil, false)
                 default:
                     guard editor == nil else { return false }
                     if let number = Int(event.charactersIgnoringModifiers ?? ""), (1...9).contains(number) {
-                        owner.choose(number - 1)
+                        owner.choose(number - 1, false)
                     } else {
                         return startSearch(event, field: field, window: window)
                     }

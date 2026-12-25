@@ -6,6 +6,9 @@ import Combine
 @MainActor
 final class ClipboardStore: ObservableObject {
     @Published private(set) var entries: [ClipboardEntry] = []
+    @Published private(set) var pasteStack: [ClipboardEntry] = []
+    @Published var isStackRecording = false
+    @Published var stackModeFIFO = true
     @Published var hotKeyRegistered = false
     @Published var hotKeyShortcut: HotKeyShortcut {
         didSet {
@@ -99,15 +102,24 @@ final class ClipboardStore: ObservableObject {
     }
 
     func results(search: String, kind: ClipboardEntryKind?, favoritesOnly: Bool) -> [ClipboardEntry] {
-        let terms = search
+        let normalizedQuery = search
             .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
             .lowercased()
-            .split(whereSeparator: \.isWhitespace)
-        return entries.filter { entry in
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let terms = normalizedQuery.split(whereSeparator: \.isWhitespace)
+        let filtered = entries.filter { entry in
             guard (!favoritesOnly || entry.isFavorite), kind == nil || kind == entry.kind else { return false }
             if terms.isEmpty { return true }
             let content = entry.searchableText
             return terms.allSatisfy { content.contains($0) }
+        }
+        guard !normalizedQuery.isEmpty else { return filtered }
+        return filtered.sorted { lhs, rhs in
+            let lhsAlias = lhs.alias?.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current).lowercased() ?? ""
+            let rhsAlias = rhs.alias?.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current).lowercased() ?? ""
+            let lhsRank = lhsAlias == normalizedQuery ? 2 : (lhsAlias.hasPrefix(normalizedQuery) ? 1 : 0)
+            let rhsRank = rhsAlias == normalizedQuery ? 2 : (rhsAlias.hasPrefix(normalizedQuery) ? 1 : 0)
+            return lhsRank > rhsRank
         }
     }
 
@@ -174,7 +186,13 @@ final class ClipboardStore: ObservableObject {
     func add(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        add(ClipboardEntry(kind: .text, text: text, sourceApp: currentSourceAppName()))
+        if let colorHex = text.detectedHexColor {
+            add(ClipboardEntry(kind: .color, text: text, colorHex: colorHex, sourceApp: currentSourceAppName()))
+        } else if TextTransformer.detectURL(in: text) != nil {
+            add(ClipboardEntry(kind: .link, text: trimmed, sourceApp: currentSourceAppName()))
+        } else {
+            add(ClipboardEntry(kind: .text, text: text, sourceApp: currentSourceAppName()))
+        }
     }
 
     func add(_ entry: ClipboardEntry) {
@@ -183,30 +201,77 @@ final class ClipboardStore: ObservableObject {
             if let newFile = incoming.imageFileName, newFile != first.imageFileName {
                 storage.deleteImage(fileName: newFile)
             }
+            if isStackRecording {
+                enqueueToStack(first)
+            }
             return
         }
 
-        // Preserve favorite status and avoid duplicate entries when re-copying an existing item.
+        // Preserve favorite status & snippet metadata when re-copying an existing item.
         var preservedFavorite = incoming.isFavorite
+        var preservedAlias = incoming.alias
+        var preservedGroup = incoming.snippetGroup
         var filesToDelete: [String] = []
         entries.removeAll { existing in
             guard existing.duplicateKey == incoming.duplicateKey else { return false }
             if existing.isFavorite { preservedFavorite = true }
+            if preservedAlias == nil { preservedAlias = existing.alias }
+            if preservedGroup == nil { preservedGroup = existing.snippetGroup }
             if let oldFile = existing.imageFileName, oldFile != incoming.imageFileName {
                 filesToDelete.append(oldFile)
             }
             return true
         }
         incoming.isFavorite = preservedFavorite
+        incoming.alias = preservedAlias
+        incoming.snippetGroup = preservedGroup
         entries.insert(incoming, at: 0)
 
         for file in filesToDelete {
             storage.deleteImage(fileName: file)
         }
 
+        if isStackRecording {
+            enqueueToStack(incoming)
+        }
+
         enforceMaxEntries()
         save()
     }
+
+    // MARK: - Paste Stack
+
+    func toggleStackRecording() {
+        isStackRecording.toggle()
+    }
+
+    func enqueueToStack(_ entry: ClipboardEntry) {
+        pasteStack.append(entry)
+    }
+
+    func removeFromStack(_ id: UUID) {
+        if let idx = pasteStack.firstIndex(where: { $0.id == id }) {
+            pasteStack.remove(at: idx)
+        }
+    }
+
+    func clearPasteStack() {
+        pasteStack.removeAll()
+    }
+
+    func popNextFromStack() -> ClipboardEntry? {
+        guard !pasteStack.isEmpty else { return nil }
+        return stackModeFIFO ? pasteStack.removeFirst() : pasteStack.removeLast()
+    }
+
+    @discardableResult
+    func pasteNextFromStack(into app: NSRunningApplication?) -> Bool {
+        guard let next = popNextFromStack() else { return false }
+        paste(next, into: app)
+        return true
+    }
+
+    // MARK: - Copy, Paste & Snippets
 
     func copy(_ entry: ClipboardEntry) {
         pasteboard.clearContents()
@@ -214,10 +279,20 @@ final class ClipboardStore: ObservableObject {
         lastChangeCount = pasteboard.changeCount
     }
 
+    func copyRawString(_ string: String) {
+        pasteboard.clearContents()
+        pasteboard.setString(string, forType: .string)
+        lastChangeCount = pasteboard.changeCount
+    }
+
     var canPaste: Bool { AXIsProcessTrusted() }
 
-    func paste(_ entry: ClipboardEntry, into app: NSRunningApplication?) {
-        copy(entry)
+    func paste(_ entry: ClipboardEntry, into app: NSRunningApplication?, plainText: Bool = false) {
+        if plainText {
+            copyRawString(entry.plainTextValue)
+        } else {
+            copy(entry)
+        }
         guard let app, !app.isTerminated else { return }
         if !app.isActive { app.activate() }
         guard canPaste else { return }
@@ -229,6 +304,18 @@ final class ClipboardStore: ObservableObject {
                   !NSApp.isActive else { return }
             self.simulatePaste()
         }
+    }
+
+    func updateSnippet(_ entry: ClipboardEntry, alias: String?, group: String?) {
+        guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        let cleanAlias = alias?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanGroup = group?.trimmingCharacters(in: .whitespacesAndNewlines)
+        entries[index].alias = (cleanAlias?.isEmpty == false) ? cleanAlias : nil
+        entries[index].snippetGroup = (cleanGroup?.isEmpty == false) ? cleanGroup : nil
+        if entries[index].alias != nil {
+            entries[index].isFavorite = true
+        }
+        save()
     }
 
     func toggleFavorite(_ entry: ClipboardEntry) {
@@ -334,12 +421,16 @@ final class ClipboardStore: ObservableObject {
             return ClipboardEntry(kind: .color, text: text, colorHex: colorHex, sourceApp: sourceApp)
         }
 
+        if TextTransformer.detectURL(in: text) != nil {
+            return ClipboardEntry(kind: .link, text: trimmed, sourceApp: sourceApp)
+        }
+
         return ClipboardEntry(kind: .text, text: text, sourceApp: sourceApp)
     }
 
     private func write(_ entry: ClipboardEntry) {
         switch entry.kind {
-        case .text:
+        case .text, .link:
             pasteboard.setString(entry.text ?? "", forType: .string)
         case .image:
             guard let image = entry.resolveImage(from: storage) else { return }

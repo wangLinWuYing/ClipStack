@@ -47,6 +47,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let menu = NSMenu()
         menu.addItem(withTitle: "打开 ClipStack", action: #selector(showLibrary), keyEquivalent: "")
+        menu.addItem(.separator())
+        let stackTitle = store.isStackRecording ? "停止粘贴栈录制" : "开始粘贴栈录制"
+        menu.addItem(withTitle: stackTitle, action: #selector(toggleStackRecording), keyEquivalent: "")
+        if !store.pasteStack.isEmpty {
+            menu.addItem(withTitle: "粘贴栈下一条（剩余 \(store.pasteStack.count) 条）", action: #selector(pasteNextFromStack), keyEquivalent: "")
+            menu.addItem(withTitle: "清空粘贴栈", action: #selector(clearPasteStack), keyEquivalent: "")
+        }
+        menu.addItem(.separator())
         menu.addItem(withTitle: "设置…", action: #selector(showSettings), keyEquivalent: ",")
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 ClipStack", action: #selector(quit), keyEquivalent: "q")
@@ -58,5 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func showLibrary() { windows.showLibrary() }
     @objc func showSettings() { windows.showSettings() }
+    @objc private func toggleStackRecording() { store.toggleStackRecording() }
+    @objc private func pasteNextFromStack() { windows.pasteNextFromStack() }
+    @objc private func clearPasteStack() { store.clearPasteStack() }
     @objc private func quit() { NSApp.terminate(nil) }
 }

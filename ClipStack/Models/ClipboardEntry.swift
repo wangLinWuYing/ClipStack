@@ -16,6 +16,8 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
     var sourceApp: String?
     var createdAt: Date
     var isFavorite: Bool
+    var alias: String?
+    var snippetGroup: String?
 
     init(
         id: UUID = UUID(),
@@ -31,7 +33,9 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         colorHex: String? = nil,
         sourceApp: String? = nil,
         createdAt: Date = Date(),
-        isFavorite: Bool = false
+        isFavorite: Bool = false,
+        alias: String? = nil,
+        snippetGroup: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -47,11 +51,13 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         self.sourceApp = sourceApp
         self.createdAt = createdAt
         self.isFavorite = isFavorite
+        self.alias = alias
+        self.snippetGroup = snippetGroup
     }
 
     var preview: String {
         switch kind {
-        case .text:
+        case .text, .link:
             let collapsed = (text ?? "").clipStackCollapsed
             return collapsed.isEmpty ? "空文本" : collapsed
         case .image:
@@ -66,7 +72,7 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
 
     var detailText: String {
         switch kind {
-        case .text:
+        case .text, .link:
             return text ?? ""
         case .image:
             return "图片已保存，可再次复制到剪贴板"
@@ -79,7 +85,7 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
 
     var byteCount: Int {
         switch kind {
-        case .text:
+        case .text, .link:
             return (text ?? "").utf8.count
         case .image:
             return imageByteCount ?? imageData?.count ?? 0
@@ -90,6 +96,24 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
             }
         case .color:
             return colorHex?.utf8.count ?? 0
+        }
+    }
+
+    var url: URL? {
+        guard kind == .link, let text else { return nil }
+        return TextTransformer.detectURL(in: text)
+    }
+
+    var plainTextValue: String {
+        switch kind {
+        case .text, .link:
+            return (text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        case .file:
+            return fileURLs.map(\.path).joined(separator: "\n")
+        case .color:
+            return colorHex ?? text ?? ""
+        case .image:
+            return preview
         }
     }
 
@@ -111,6 +135,8 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         switch kind {
         case .text:
             return "text:\(text ?? "")"
+        case .link:
+            return "link:\(text ?? "")"
         case .image:
             if let imageHash, !imageHash.isEmpty {
                 return "image:\(imageHash)"
@@ -125,6 +151,8 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
 
     var searchableText: String {
         [
+            alias,
+            snippetGroup,
             kind.title,
             kind.rawValue,
             preview,
@@ -153,6 +181,7 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
 
 enum ClipboardEntryKind: String, Codable, CaseIterable, Identifiable {
     case text
+    case link
     case image
     case file
     case color
@@ -162,6 +191,7 @@ enum ClipboardEntryKind: String, Codable, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .text: return "纯文本"
+        case .link: return "链接"
         case .image: return "图片"
         case .file: return "文件"
         case .color: return "色值"
@@ -171,6 +201,7 @@ enum ClipboardEntryKind: String, Codable, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .text: return "text.alignleft"
+        case .link: return "link"
         case .image: return "photo.fill"
         case .file: return "doc.fill"
         case .color: return "eyedropper.halffull"
@@ -181,6 +212,8 @@ enum ClipboardEntryKind: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .text:
             return NSColor(srgbRed: 0.34, green: 0.38, blue: 0.72, alpha: 1)
+        case .link:
+            return NSColor(srgbRed: 0.14, green: 0.46, blue: 0.84, alpha: 1)
         case .image:
             return NSColor(srgbRed: 0.14, green: 0.58, blue: 0.58, alpha: 1)
         case .file:
@@ -227,6 +260,8 @@ extension ClipboardEntry {
         sourceApp = try container.decodeIfPresent(String.self, forKey: .sourceApp)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         isFavorite = try container.decodeIfPresent(Bool.self, forKey: .isFavorite) ?? false
+        alias = try container.decodeIfPresent(String.self, forKey: .alias)
+        snippetGroup = try container.decodeIfPresent(String.self, forKey: .snippetGroup)
     }
 }
 

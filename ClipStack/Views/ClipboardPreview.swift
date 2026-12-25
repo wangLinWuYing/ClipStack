@@ -13,6 +13,10 @@ struct EntryIcon: View {
                 Color(nsColor: color)
             } else if entry.kind == .file, let first = entry.fileURLs.first {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: first.path)).resizable().scaledToFit()
+            } else if entry.kind == .link {
+                let accent = Color(nsColor: entry.kind.accentColor)
+                RoundedRectangle(cornerRadius: 8).fill(accent.opacity(0.14))
+                    .overlay(Image(systemName: entry.kind.icon).font(.system(size: size * 0.44, weight: .semibold)).foregroundStyle(accent))
             } else if let icon = SourceIcons.shared.icon(for: entry.sourceApp) {
                 Image(nsImage: icon).resizable().scaledToFit()
             } else {
@@ -51,39 +55,144 @@ struct ClipboardPreview: View {
     let entry: ClipboardEntry
     let favorite: () -> Void
     let delete: () -> Void
+    let copyText: (String) -> Void
+    let updateSnippet: (String?, String?) -> Void
+    let enqueueStack: () -> Void
+
+    @State private var copiedTag: String?
+    @State private var editingSnippet = false
+    @State private var draftAlias = ""
+    @State private var draftGroup = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 EntryIcon(entry: entry, size: 36)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(entry.sourceApp ?? entry.kind.title)
-                        .font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(entry.sourceApp ?? entry.kind.title)
+                            .font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                        if let alias = entry.alias, !alias.isEmpty {
+                            Text("#\(alias)")
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Color.accentColor.opacity(0.14), in: Capsule())
+                                .foregroundStyle(Color.accentColor)
+                        }
+                        if let group = entry.snippetGroup, !group.isEmpty {
+                            Text(group)
+                                .font(.system(size: 11))
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(.primary.opacity(0.07), in: Capsule())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     Text(entry.createdAt, format: .dateTime.year().month().day().hour().minute())
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 Spacer()
+
+                if entry.kind == .text || entry.kind == .link, let text = entry.text, !text.isEmpty {
+                    Menu {
+                        ForEach(TextTransformer.availableActions(for: text)) { action in
+                            Button {
+                                if let transformed = TextTransformer.apply(action, to: text) {
+                                    copyText(transformed)
+                                    flashCopied(action.title)
+                                }
+                            } label: {
+                                Label(action.title, systemImage: action.icon)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "wand.and.stars")
+                            .frame(width: 30, height: 30)
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("文本转换并复制")
+                }
+
+                Button(action: enqueueStack) {
+                    Image(systemName: "square.stack.3d.up")
+                        .frame(width: 30, height: 30)
+                }
+                .foregroundStyle(.secondary)
+                .help("加入粘贴栈")
+
+                Button {
+                    draftAlias = entry.alias ?? ""
+                    draftGroup = entry.snippetGroup ?? ""
+                    editingSnippet = true
+                } label: {
+                    Image(systemName: entry.alias == nil ? "tag" : "tag.fill")
+                        .foregroundStyle(entry.alias == nil ? Color.secondary : Color.accentColor)
+                        .frame(width: 30, height: 30)
+                }
+                .help("设置常用短语别名与分组")
+                .popover(isPresented: $editingSnippet, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("常用短语设置").font(.headline)
+                        TextField("触发别名（如 email、sql）", text: $draftAlias)
+                            .textFieldStyle(.roundedBorder)
+                        TextField("分组标签（可选，如 工作、开发）", text: $draftGroup)
+                            .textFieldStyle(.roundedBorder)
+                        Text("设置别名后将自动收藏，搜索别名可置顶命中。")
+                            .font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            if entry.alias != nil || entry.snippetGroup != nil {
+                                Button("清除", role: .destructive) {
+                                    updateSnippet(nil, nil)
+                                    editingSnippet = false
+                                }
+                            }
+                            Spacer()
+                            Button("取消") { editingSnippet = false }
+                            Button("保存") {
+                                updateSnippet(draftAlias, draftGroup)
+                                editingSnippet = false
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+                    .padding(14)
+                    .frame(width: 260)
+                }
+
                 Button(action: favorite) {
                     Image(systemName: entry.isFavorite ? "star.fill" : "star")
                         .foregroundStyle(entry.isFavorite ? Color.orange : .secondary)
                         .frame(width: 30, height: 30)
                 }
                 .help(entry.isFavorite ? "取消收藏" : "收藏")
+
                 Button(action: delete) {
                     Image(systemName: "trash").frame(width: 30, height: 30)
                 }
                 .help("删除记录").foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
-            .font(.system(size: 16))
-            .padding(.top, 24).padding(.bottom, 25)
+            .font(.system(size: 15))
+            .padding(.top, 22).padding(.bottom, 20)
+
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
             HStack(spacing: 8) {
                 Label(entry.kind.title, systemImage: entry.kind.icon)
-                if entry.kind == .text {
+                if entry.kind == .text || entry.kind == .link {
                     Text("·")
                     Text("\(entry.text?.count ?? 0) 个字符")
+                    if entry.kind == .text, let text = entry.text, TextTransformer.looksLikeCode(text) {
+                        Text("·")
+                        Label("代码片段", systemImage: "chevron.left.forwardslash.chevron.right")
+                    }
+                }
+                if let copiedTag {
+                    Text("·")
+                    Label("已复制：\(copiedTag)", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
                 }
                 Spacer()
                 if entry.kind == .file {
@@ -94,23 +203,38 @@ struct ClipboardPreview: View {
             }
             .font(.system(size: 12))
             .foregroundStyle(.secondary)
-            .padding(.vertical, 18)
+            .padding(.vertical, 16)
         }
         .padding(.horizontal, 26)
+        .task(id: copiedTag) {
+            guard copiedTag != nil else { return }
+            try? await Task.sleep(for: .seconds(1.6))
+            if !Task.isCancelled { copiedTag = nil }
+        }
+    }
+
+    private func flashCopied(_ tag: String) {
+        copiedTag = tag
     }
 
     @ViewBuilder private var content: some View {
         switch entry.kind {
         case .text:
-            ScrollView {
-                let text = entry.text ?? ""
-                let short = text.count < 55 && !text.contains("\n")
-                Text(verbatim: text)
-                    .font(.system(size: short ? 24 : 16, weight: short ? .semibold : .regular))
-                    .lineSpacing(6)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            let text = entry.text ?? ""
+            if TextTransformer.looksLikeCode(text) {
+                codeContent(text)
+            } else {
+                ScrollView {
+                    let short = text.count < 55 && !text.contains("\n")
+                    Text(verbatim: text)
+                        .font(.system(size: short ? 24 : 16, weight: short ? .semibold : .regular))
+                        .lineSpacing(6)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
+        case .link:
+            linkContent
         case .image:
             if let image = entry.image {
                 Image(nsImage: image).resizable().scaledToFit()
@@ -143,14 +267,114 @@ struct ClipboardPreview: View {
                 }
             }
         case .color:
-            VStack(alignment: .leading, spacing: 16) {
-                if let color = NSColor(hexString: entry.colorHex ?? "") {
+            colorContent
+        }
+    }
+
+    private func codeContent(_ text: String) -> some View {
+        let lines = text.components(separatedBy: .newlines)
+        return ScrollView([.vertical, .horizontal]) {
+            HStack(alignment: .top, spacing: 12) {
+                if lines.count > 1 {
+                    VStack(alignment: .trailing, spacing: 3) {
+                        ForEach(1...min(lines.count, 500), id: \.self) { lineNum in
+                            Text("\(lineNum)")
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .padding(.vertical, 12)
+                    .padding(.leading, 12)
+                }
+                Text(verbatim: text)
+                    .font(.system(size: 13, design: .monospaced))
+                    .lineSpacing(3)
+                    .textSelection(.enabled)
+                    .padding(.vertical, 12)
+                    .padding(.trailing, 14)
+                    .padding(.leading, lines.count > 1 ? 0 : 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.primary.opacity(0.07)))
+        }
+    }
+
+    private var linkContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let url = entry.url {
+                HStack(spacing: 12) {
+                    Image(systemName: "globe")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Color(nsColor: ClipboardEntryKind.link.accentColor))
+                        .frame(width: 40, height: 40)
+                        .background(Color(nsColor: ClipboardEntryKind.link.accentColor).opacity(0.12),
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(url.host ?? "网页链接").font(.headline)
+                        Text(url.scheme?.uppercased() ?? "URL").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button {
+                        NSWorkspace.shared.open(url)
+                    } label: {
+                        Label("在浏览器打开", systemImage: "arrow.up.right.square")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(14)
+                .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+
+            ScrollView {
+                Text(verbatim: entry.detailText)
+                    .font(.system(size: 14, design: .monospaced))
+                    .lineSpacing(5)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var colorContent: some View {
+        let hex = entry.colorHex ?? entry.detailText
+        let formats = TextTransformer.colorFormats(for: hex)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if let color = NSColor(hexString: hex) {
                     RoundedRectangle(cornerRadius: 15, style: .continuous)
                         .fill(Color(nsColor: color))
+                        .frame(height: 150)
                         .overlay(RoundedRectangle(cornerRadius: 15).strokeBorder(.primary.opacity(0.08)))
                 }
-                Text(entry.detailText).font(.system(size: 24, weight: .medium, design: .monospaced))
-                    .textSelection(.enabled)
+                VStack(spacing: 8) {
+                    ForEach(formats) { item in
+                        HStack(spacing: 10) {
+                            Text(item.label)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 56, alignment: .leading)
+                            Text(verbatim: item.value)
+                                .font(.system(size: 13, design: .monospaced))
+                                .textSelection(.enabled)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer()
+                            Button {
+                                copyText(item.value)
+                                flashCopied(item.label)
+                            } label: {
+                                Image(systemName: copiedTag == item.label ? "checkmark" : "doc.on.doc")
+                                    .foregroundStyle(copiedTag == item.label ? .green : .secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("复制 \(item.label) 格式")
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
             }
         }
     }

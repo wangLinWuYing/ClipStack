@@ -20,6 +20,7 @@
 		B012 /* PanelSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = A012 /* PanelSearch.swift */; };
 		B013 /* ClipboardStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A013 /* ClipboardStorage.swift */; };
 		B014 /* HotKeyShortcut.swift in Sources */ = {isa = PBXBuildFile; fileRef = A014 /* HotKeyShortcut.swift */; };
+		B015 /* TextTransformer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A015 /* TextTransformer.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -38,6 +39,7 @@
 		A012 /* PanelSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelSearch.swift; sourceTree = "<group>"; };
 		A013 /* ClipboardStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardStorage.swift; sourceTree = "<group>"; };
 		A014 /* HotKeyShortcut.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeyShortcut.swift; sourceTree = "<group>"; };
+		A015 /* TextTransformer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextTransformer.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -88,6 +90,7 @@
 				A005,
 				A013,
 				A014,
+				A015,
 			);
 			path = Models;
 			sourceTree = "<group>";
@@ -191,6 +194,7 @@
 				B010,
 				B013,
 				B014,
+				B015,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

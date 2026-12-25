@@ -8,7 +8,8 @@ struct ClipboardPanelView: View {
     let openLibrary: () -> Void
     let openQuick: () -> Void
     let openSettings: () -> Void
-    let paste: (ClipboardEntry) -> Void
+    let paste: (ClipboardEntry, Bool) -> Void
+    let pasteNextStack: () -> Void
 
     @State private var search = ""
     @State private var editing = false
@@ -29,6 +30,10 @@ struct ClipboardPanelView: View {
         VStack(spacing: 0) {
             if quick {
                 header(entries, index: index)
+                if store.isStackRecording || !store.pasteStack.isEmpty {
+                    Divider()
+                    pasteStackBar
+                }
                 Divider()
                 results(entries, selected: selected)
                 Divider()
@@ -38,19 +43,29 @@ struct ClipboardPanelView: View {
                     HStack(spacing: 0) {
                         VStack(spacing: 0) {
                             header(entries, index: index)
+                            if store.isStackRecording || !store.pasteStack.isEmpty {
+                                Divider()
+                                pasteStackBar
+                            }
                             results(entries, selected: selected)
                             Divider()
                             libraryStatus(entries.count)
                         }
-                        .frame(width: max(334, min(geometry.size.width * 0.42, 520)))
+                        .frame(width: max(356, min(geometry.size.width * 0.42, 520)))
                         .background(.regularMaterial)
                         Divider()
                         VStack(spacing: 0) {
                             if let selected {
-                                ClipboardPreview(entry: selected, favorite: { store.toggleFavorite(selected) },
-                                                 delete: { store.delete(selected) })
-                                    .id(selected.id)
-                                    .transition(.opacity)
+                                ClipboardPreview(
+                                    entry: selected,
+                                    favorite: { store.toggleFavorite(selected) },
+                                    delete: { store.delete(selected) },
+                                    copyText: { raw in store.copyRawString(raw) },
+                                    updateSnippet: { alias, group in store.updateSnippet(selected, alias: alias, group: group) },
+                                    enqueueStack: { store.enqueueToStack(selected) }
+                                )
+                                .id(selected.id)
+                                .transition(.opacity)
                             } else {
                                 ContentUnavailableView("未选择记录", systemImage: "rectangle.on.rectangle")
                             }
@@ -95,27 +110,93 @@ struct ClipboardPanelView: View {
         }
     }
 
+    private var pasteStackBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(store.isStackRecording ? Color.red : Color.secondary)
+                    .frame(width: 7, height: 7)
+                Text("粘贴栈 \(store.pasteStack.count)")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            Button {
+                store.stackModeFIFO.toggle()
+            } label: {
+                Text(store.stackModeFIFO ? "先进先出" : "后进先出")
+                    .font(.system(size: 11))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.primary.opacity(0.07), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("切换粘贴栈出栈顺序")
+
+            Spacer(minLength: 0)
+
+            Button {
+                store.toggleStackRecording()
+            } label: {
+                Text(store.isStackRecording ? "暂停录制" : "继续录制")
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(store.isStackRecording ? .orange : .secondary)
+
+            if !store.pasteStack.isEmpty {
+                Button {
+                    pasteNextStack()
+                } label: {
+                    Text("粘贴下一条")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .foregroundStyle(.white)
+                        .background(tint, in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    store.clearPasteStack()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("清空粘贴栈")
+            }
+        }
+        .padding(.horizontal, quick ? 20 : 16)
+        .padding(.vertical, 8)
+        .background(tint.opacity(0.07))
+    }
+
     private func header(_ entries: [ClipboardEntry], index: Int) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if !quick {
-                HStack {
+                HStack(spacing: 10) {
                     Text("剪贴板历史").font(.system(size: 21, weight: .bold))
                     Spacer()
+                    Button { store.toggleStackRecording() } label: {
+                        Image(systemName: store.isStackRecording ? "square.stack.3d.up.fill" : "square.stack.3d.up")
+                            .foregroundStyle(store.isStackRecording ? tint : .secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 15))
+                    .help(store.isStackRecording ? "停止粘贴栈录制" : "开启粘贴栈录制（连续复制并依次粘贴）")
+
                     Button(action: openSettings) { Image(systemName: "gearshape") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
                         .font(.system(size: 16)).help("设置  ⌘,")
                 }
             }
-            HStack(spacing: quick ? 14 : 8) {
+            HStack(spacing: quick ? 12 : 8) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: quick ? 20 : 14, weight: .medium))
                     .foregroundStyle(editing ? tint : .secondary)
                 PanelSearch(text: $search, focused: $editing, quick: quick, move: { step in
                     guard !entries.isEmpty else { return }
                     selectedID = entries[min(max(0, index + step), entries.count - 1)].id
-                }, choose: { number in
+                }, choose: { number, plainText in
                     let target = number ?? index
-                    if entries.indices.contains(target) { paste(entries[target]) }
+                    if entries.indices.contains(target) { paste(entries[target], plainText) }
                 }, escape: close)
                 .frame(minWidth: 80, maxWidth: .infinity)
                 .frame(height: quick ? 27 : 21)
@@ -125,7 +206,15 @@ struct ClipboardPanelView: View {
                 } else if !quick && !editing {
                     KeyCap(label: "⌘ F")
                 }
-                if quick { quickFilter }
+                if quick {
+                    Button { store.toggleStackRecording() } label: {
+                        Image(systemName: store.isStackRecording ? "square.stack.3d.up.fill" : "square.stack.3d.up")
+                            .foregroundStyle(store.isStackRecording ? tint : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(store.isStackRecording ? "停止粘贴栈录制" : "开启粘贴栈录制")
+                    quickFilter
+                }
             }
             .padding(.horizontal, quick ? 0 : 10)
             .padding(.vertical, quick ? 0 : 7)
@@ -205,14 +294,31 @@ struct ClipboardPanelView: View {
                             HistoryRow(entry: entry, quick: quick, selected: selected?.id == entry.id,
                                        number: index < 9 ? index + 1 : nil, tint: tint)
                                 .id(entry.id)
-                                .onTapGesture(count: 2) { paste(entry) }
+                                .onTapGesture(count: 2) { paste(entry, false) }
                                 .onTapGesture { selectedID = entry.id }
                                 .accessibilityAddTraits(.isButton)
                                 .accessibilityAction { selectedID = entry.id }
                                 .contextMenu {
                                     Button("复制") { copy(entry) }
-                                    Button("粘贴") { paste(entry) }
+                                    Button("粘贴") { paste(entry, false) }
+                                    Button("纯文本粘贴（⇧↩）") { paste(entry, true) }
+                                    if let url = entry.url {
+                                        Button("在浏览器中打开") { NSWorkspace.shared.open(url) }
+                                    }
+                                    if (entry.kind == .text || entry.kind == .link), let text = entry.text, !text.isEmpty {
+                                        Menu("文本转换并复制") {
+                                            ForEach(TextTransformer.availableActions(for: text)) { action in
+                                                Button(action.title) {
+                                                    if let transformed = TextTransformer.apply(action, to: text) {
+                                                        store.copyRawString(transformed)
+                                                        copiedID = entry.id
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                     Divider()
+                                    Button("加入粘贴栈") { store.enqueueToStack(entry) }
                                     Button(entry.isFavorite ? "取消收藏" : "收藏") { store.toggleFavorite(entry) }
                                     Button("删除", role: .destructive) { store.delete(entry) }
                                 }
@@ -283,7 +389,7 @@ struct ClipboardPanelView: View {
                     Label(copiedID == entry.id ? "已复制" : "复制",
                           systemImage: copiedID == entry.id ? "checkmark" : "doc.on.doc")
                 }
-                Button { paste(entry) } label: {
+                Button { paste(entry, false) } label: {
                     HStack(spacing: 7) {
                         Text(canPaste ? "粘贴" : "复制并返回")
                         Image(systemName: "return").font(.caption.bold())
@@ -292,7 +398,7 @@ struct ClipboardPanelView: View {
                     .padding(.horizontal, 14).frame(height: 31)
                     .foregroundStyle(.white).background(tint.gradient, in: Capsule())
                 }
-                .help(canPaste ? "粘贴到上一个应用" : "复制并返回上一个应用，按 ⌘V 粘贴")
+                .help(canPaste ? "粘贴到上一个应用（⇧↩ 纯文本粘贴）" : "复制并返回上一个应用，按 ⌘V 粘贴")
             }
         }
         .buttonStyle(.plain)
@@ -316,12 +422,27 @@ private struct HistoryRow: View {
         HStack(spacing: 11) {
             EntryIcon(entry: entry, size: quick ? 29 : 32)
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: String(entry.preview.prefix(180)))
-                    .font(.system(size: 14, weight: selected ? .semibold : .regular))
-                    .lineLimit(1).truncationMode(.tail)
+                HStack(spacing: 6) {
+                    if let alias = entry.alias, !alias.isEmpty {
+                        Text("#\(alias)")
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(tint.opacity(0.14), in: Capsule())
+                            .foregroundStyle(tint)
+                            .fixedSize()
+                    }
+                    Text(verbatim: String(entry.preview.prefix(180)))
+                        .font(.system(size: 14, weight: selected ? .semibold : .regular))
+                        .lineLimit(1).truncationMode(.tail)
+                }
                 if !quick {
-                    Text(entry.sourceApp ?? entry.kind.title)
-                        .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(entry.sourceApp ?? entry.kind.title)
+                        if let group = entry.snippetGroup, !group.isEmpty {
+                            Text("· \(group)")
+                        }
+                    }
+                    .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 0)

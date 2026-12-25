@@ -62,6 +62,7 @@ struct ClipStackSettings: View {
                 LabeledContent("搜索", value: "⌘ F")
                 LabeledContent("选择记录", value: "↑  ↓")
                 LabeledContent("粘贴选中项", value: "↩")
+                LabeledContent("纯文本粘贴选中项", value: "⇧ ↩")
                 LabeledContent("快速粘贴（未编辑搜索框时）", value: "1 – 9")
                 LabeledContent("关闭窗口", value: "Esc")
             }
