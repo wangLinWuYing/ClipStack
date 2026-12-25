@@ -1,0 +1,236 @@
+import AppKit
+import Carbon.HIToolbox
+import XCTest
+@testable import ClipStack
+
+@MainActor
+final class ClipStackTests: XCTestCase {
+    private var tempDir: URL!
+    private var defaultsSuiteName: String!
+    private var testDefaults: UserDefaults!
+    private var storage: ClipboardStorage!
+    private var store: ClipboardStore!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        let id = UUID().uuidString
+        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("ClipStackTests-\(id)", isDirectory: true)
+        defaultsSuiteName = "com.local.ClipStack.tests.\(id)"
+        testDefaults = UserDefaults(suiteName: defaultsSuiteName)!
+        testDefaults.removePersistentDomain(forName: defaultsSuiteName)
+        storage = ClipboardStorage(directory: tempDir)
+        store = ClipboardStore(storage: storage, defaults: testDefaults, migrateLegacy: false)
+        store.enableImageOCR = false
+    }
+
+    override func tearDownWithError() throws {
+        if let defaultsSuiteName {
+            UserDefaults.standard.removePersistentDomain(forName: defaultsSuiteName)
+        }
+        if let tempDir {
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+        try super.tearDownWithError()
+    }
+
+    // MARK: - Privacy & Filtering
+
+    func testSensitivePasteboardTypesAreIgnored() {
+        let concealed = [NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")]
+        let transient = [NSPasteboard.PasteboardType("org.nspasteboard.TransientType")]
+        let normal = [NSPasteboard.PasteboardType.string]
+
+        XCTAssertTrue(store.shouldIgnorePasteboard(types: concealed, appName: "Notes", bundleID: "com.apple.Notes"))
+        XCTAssertTrue(store.shouldIgnorePasteboard(types: transient, appName: "Notes", bundleID: "com.apple.Notes"))
+        XCTAssertFalse(store.shouldIgnorePasteboard(types: normal, appName: "Notes", bundleID: "com.apple.Notes"))
+
+        store.ignoreSensitivePasteboard = false
+        XCTAssertFalse(store.shouldIgnorePasteboard(types: concealed, appName: "Notes", bundleID: "com.apple.Notes"))
+    }
+
+    func testExcludedAppsMatching() {
+        XCTAssertTrue(store.isAppExcluded(name: "1Password", bundleID: "com.1password.1password"))
+        XCTAssertTrue(store.isAppExcluded(name: "1password", bundleID: nil))
+        XCTAssertFalse(store.isAppExcluded(name: "Xcode", bundleID: "com.apple.dt.Xcode"))
+
+        store.addExcludedApp("com.example.SecretApp")
+        XCTAssertTrue(store.isAppExcluded(name: "Secret", bundleID: "com.example.SecretApp"))
+
+        store.removeExcludedApp("com.example.SecretApp")
+        XCTAssertFalse(store.isAppExcluded(name: "Secret", bundleID: "com.example.SecretApp"))
+    }
+
+    // MARK: - Storage, Deduplication & Eviction
+
+    func testDeduplicationPreservesFavoriteAndSnippetMetadata() {
+        let entry = ClipboardEntry(kind: .text, text: "hello@example.com", sourceApp: "Mail")
+        store.add(entry)
+        store.updateSnippet(entry, alias: "email", group: "工作")
+        store.add(ClipboardEntry(kind: .text, text: "other item", sourceApp: "Notes"))
+
+        // Re-copying the favorited snippet should promote it without duplicating.
+        store.add(ClipboardEntry(kind: .text, text: "hello@example.com", sourceApp: "Safari"))
+
+        XCTAssertEqual(store.entries.count, 2)
+        XCTAssertEqual(store.entries.first?.text, "hello@example.com")
+        XCTAssertEqual(store.entries.first?.isFavorite, true)
+        XCTAssertEqual(store.entries.first?.alias, "email")
+        XCTAssertEqual(store.entries.first?.snippetGroup, "工作")
+    }
+
+    func testDiskImagePersistenceAndCleanupOnDelete() {
+        let sampleImage = NSImage(size: NSSize(width: 8, height: 8))
+        sampleImage.lockFocus()
+        NSColor.systemBlue.setFill()
+        NSRect(x: 0, y: 0, width: 8, height: 8).fill()
+        sampleImage.unlockFocus()
+
+        let tiff = sampleImage.tiffRepresentation!
+        let bitmap = NSBitmapImageRep(data: tiff)!
+        let png = bitmap.representation(using: .png, properties: [:])!
+
+        let id = UUID()
+        let fileName = storage.saveImageData(png, for: id)
+        XCTAssertNotNil(fileName)
+
+        let entry = ClipboardEntry(
+            id: id,
+            kind: .image,
+            imageFileName: fileName,
+            imageWidth: 8,
+            imageHeight: 8,
+            imageByteCount: png.count,
+            imageHash: ClipboardStorage.sha256Hex(for: png)
+        )
+        store.add(entry)
+
+        let fileURL = storage.imageURL(for: fileName!)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
+        XCTAssertNotNil(entry.resolveImage(from: storage))
+
+        // Reload in a fresh store backed by the same directory.
+        let reloadedStore = ClipboardStore(storage: storage, defaults: testDefaults, migrateLegacy: false)
+        XCTAssertEqual(reloadedStore.entries.count, 1)
+        XCTAssertEqual(reloadedStore.entries.first?.imageFileName, fileName)
+
+        // Delete removes image file from disk.
+        store.delete(entry)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
+    }
+
+    func testMaxEntriesEvictionKeepsFavorites() {
+        store.maxEntries = 50
+        let fav = ClipboardEntry(kind: .text, text: "keep-me", isFavorite: true)
+        store.add(fav)
+        for i in 0..<60 {
+            store.add(ClipboardEntry(kind: .text, text: "item-\(i)"))
+        }
+        XCTAssertEqual(store.entries.count, 50)
+        XCTAssertTrue(store.entries.contains(where: { $0.text == "keep-me" && $0.isFavorite }))
+    }
+
+    // MARK: - Search, Snippets, OCR & App Filter
+
+    func testMultiTermSearchAliasPriorityAndOCRSearch() {
+        let normal = ClipboardEntry(kind: .text, text: "Send email to dev team", sourceApp: "Mail")
+        let snippet = ClipboardEntry(kind: .text, text: "user@clipstack.app", sourceApp: "Notes", isFavorite: true, alias: "email")
+        let screenshot = ClipboardEntry(kind: .image, sourceApp: "Screenshot", ocrText: "Fatal Error: Timeout 504")
+
+        store.add(normal)
+        store.add(snippet)
+        store.add(screenshot)
+
+        // Exact alias match should rank #1 ahead of normal text containing "email".
+        let emailResults = store.results(search: "email", kind: nil, favoritesOnly: false)
+        XCTAssertEqual(emailResults.first?.id, snippet.id)
+
+        // OCR text should be searchable.
+        let ocrResults = store.results(search: "timeout 504", kind: .image, favoritesOnly: false)
+        XCTAssertEqual(ocrResults.map(\.id), [screenshot.id])
+
+        // Source app filter.
+        let mailOnly = store.results(search: "", kind: nil, favoritesOnly: false, sourceApp: "Mail")
+        XCTAssertEqual(mailOnly.map(\.id), [normal.id])
+    }
+
+    // MARK: - Paste Stack
+
+    func testPasteStackFIFOAndLIFO() {
+        let a = ClipboardEntry(kind: .text, text: "A")
+        let b = ClipboardEntry(kind: .text, text: "B")
+        let c = ClipboardEntry(kind: .text, text: "C")
+
+        store.isStackRecording = true
+        store.add(a)
+        store.add(b)
+        store.add(c)
+        XCTAssertEqual(store.pasteStack.map(\.text), ["A", "B", "C"])
+
+        store.stackModeFIFO = true
+        XCTAssertEqual(store.popNextFromStack()?.text, "A")
+
+        store.stackModeFIFO = false
+        XCTAssertEqual(store.popNextFromStack()?.text, "C")
+        XCTAssertEqual(store.popNextFromStack()?.text, "B")
+        XCTAssertNil(store.popNextFromStack())
+    }
+
+    // MARK: - TextTransformer & Color & Hex
+
+    func testTextTransformations() {
+        XCTAssertEqual(TextTransformer.apply(.trimWhitespace, to: "  hello \n "), "hello")
+        XCTAssertEqual(TextTransformer.apply(.singleLine, to: "line1\n  line2\n\nline3"), "line1 line2 line3")
+        XCTAssertEqual(TextTransformer.apply(.uppercase, to: "abc"), "ABC")
+        XCTAssertEqual(TextTransformer.apply(.lowercase, to: "ABC"), "abc")
+
+        let minified = TextTransformer.apply(.minifyJSON, to: "{ \"b\": 2, \"a\": 1 }")
+        XCTAssertEqual(minified, "{\"a\":1,\"b\":2}")
+        XCTAssertNil(TextTransformer.apply(.prettyJSON, to: "not json"))
+
+        let encoded = TextTransformer.apply(.base64Encode, to: "ClipStack")
+        XCTAssertEqual(encoded, "Q2xpcFN0YWNr")
+        XCTAssertEqual(TextTransformer.apply(.base64Decode, to: "Q2xpcFN0YWNr"), "ClipStack")
+    }
+
+    func testURLCodeAndColorDetection() {
+        XCTAssertEqual(TextTransformer.detectURL(in: " https://github.com/wangLinWuYing/ClipStack ")?.host, "github.com")
+        XCTAssertNil(TextTransformer.detectURL(in: "not a url"))
+
+        XCTAssertEqual("#3366ff".detectedHexColor, "#3366FF")
+        XCTAssertEqual("ff00aa".detectedHexColor, "#FF00AA")
+        XCTAssertNil("hello".detectedHexColor)
+
+        XCTAssertTrue(TextTransformer.looksLikeCode("func greet() -> String {\n    return \"hi\"\n}"))
+        XCTAssertFalse(TextTransformer.looksLikeCode("今天天气不错"))
+
+        let formats = TextTransformer.colorFormats(for: "#FF0000")
+        XCTAssertEqual(formats.first(where: { $0.id == "hex" })?.value, "#FF0000")
+        XCTAssertEqual(formats.first(where: { $0.id == "rgb" })?.value, "rgb(255, 0, 0)")
+        XCTAssertEqual(formats.first(where: { $0.id == "hsl" })?.value, "hsl(0, 100%, 50%)")
+        XCTAssertEqual(formats.count, 5)
+    }
+
+    // MARK: - Time Grouping & HotKeyShortcut
+
+    func testHistoryTimeGrouping() {
+        let calendar = Calendar(identifier: .gregorian)
+        let now = calendar.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 12))!
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: now)!
+        let threeDaysAgo = calendar.date(byAdding: .day, value: -3, to: now)!
+        let twoWeeksAgo = calendar.date(byAdding: .day, value: -14, to: now)!
+
+        XCTAssertEqual(HistoryTimeGroup.classify(now, relativeTo: now, calendar: calendar), .today)
+        XCTAssertEqual(HistoryTimeGroup.classify(yesterday, relativeTo: now, calendar: calendar), .yesterday)
+        XCTAssertEqual(HistoryTimeGroup.classify(threeDaysAgo, relativeTo: now, calendar: calendar), .thisWeek)
+        XCTAssertEqual(HistoryTimeGroup.classify(twoWeeksAgo, relativeTo: now, calendar: calendar), .earlier)
+    }
+
+    func testHotKeyShortcutDisplayAndCodable() throws {
+        let shortcut = HotKeyShortcut.default
+        XCTAssertEqual(shortcut.displayString, "⇧ ⌘ V")
+
+        let data = try JSONEncoder().encode(shortcut)
+        let decoded = try JSONDecoder().decode(HotKeyShortcut.self, from: data)
+        XCTAssertEqual(decoded, shortcut)
+    }
+}
