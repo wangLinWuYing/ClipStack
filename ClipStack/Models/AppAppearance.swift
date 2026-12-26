@@ -41,7 +41,7 @@ enum AppAccentPalette: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .classic: return L10n.text("经典蓝紫", en: "Classic")
+        case .classic: return L10n.text("素序青金", en: "SuSuite Ultramarine")
         case .indigo: return L10n.text("深靛蓝", en: "Indigo")
         case .emerald: return L10n.text("翡翠绿", en: "Emerald")
         case .amber: return L10n.text("琥珀橙", en: "Amber")
@@ -51,7 +51,10 @@ enum AppAccentPalette: String, CaseIterable, Identifiable {
 
     func tintColor(quick: Bool) -> Color {
         switch self {
-        case .classic: return quick ? .indigo : .blue
+        case .classic:
+            return quick
+                ? Color(nsColor: NSColor(srgbRed: 0.114, green: 0.435, blue: 0.886, alpha: 1))
+                : Color(nsColor: NSColor(srgbRed: 0.114, green: 0.435, blue: 0.886, alpha: 1))
         case .indigo: return .indigo
         case .emerald: return Color(nsColor: NSColor(srgbRed: 0.08, green: 0.62, blue: 0.45, alpha: 1))
         case .amber: return Color(nsColor: NSColor(srgbRed: 0.85, green: 0.50, blue: 0.08, alpha: 1))

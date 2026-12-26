@@ -50,14 +50,16 @@ struct ClipStackWidgetView: View {
         }
     }
 
+    private static let ultramarine = Color(red: 0.114, green: 0.435, blue: 0.886)
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                Image(systemName: "doc.on.clipboard.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.indigo)
+                Circle()
+                    .fill(Self.ultramarine)
+                    .frame(width: 7, height: 7)
                 Text("ClipStack")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: 13, weight: .semibold))
                 Spacer()
                 if family != .systemSmall {
                     Text("\(entry.totalCount)")
@@ -69,7 +71,7 @@ struct ClipStackWidgetView: View {
                 Link(destination: URL(string: "clipstack://quick")!) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Self.ultramarine)
                 }
             }
 
@@ -91,7 +93,7 @@ struct ClipStackWidgetView: View {
                                         if let alias = item.alias, !alias.isEmpty {
                                             Text("#\(alias)")
                                                 .font(.system(size: 9.5, weight: .semibold, design: .rounded))
-                                                .foregroundStyle(.indigo)
+                                                .foregroundStyle(Self.ultramarine)
                                         }
                                         Text(item.preview)
                                             .font(.system(size: 12, weight: .medium))
@@ -133,7 +135,7 @@ struct ClipStackWidgetView: View {
         } else {
             Image(systemName: item.systemIcon)
                 .font(.system(size: 11))
-                .foregroundStyle(.indigo)
+                .foregroundStyle(Self.ultramarine)
                 .frame(width: 16, height: 16)
         }
     }
