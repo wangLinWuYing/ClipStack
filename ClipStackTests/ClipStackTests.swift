@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import CryptoKit
+import SwiftUI
 import XCTest
 @testable import ClipStack
 
@@ -880,5 +881,121 @@ final class ClipStackTests: XCTestCase {
         store.syncSuiteAppearance = false
         store.applyRemoteThemeMode("dark")
         XCTAssertEqual(store.themeMode, .system)
+    }
+
+    @MainActor
+    func testRenderPortalScreenshotsIfRequested() throws {
+        guard let outDir = ProcessInfo.processInfo.environment["CLIPSTACK_SCREENSHOT_DIR"],
+              !outDir.isEmpty else {
+            throw XCTSkip("设置 CLIPSTACK_SCREENSHOT_DIR 可渲染官网用脱敏双色截图")
+        }
+
+        let dirURL = URL(fileURLWithPath: outDir)
+        try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+
+        let mockDir = FileManager.default.temporaryDirectory.appendingPathComponent("clipstack-shot-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: mockDir) }
+        let storage = ClipboardStorage(directory: mockDir)
+        let suiteName = "clipstack.shot.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = ClipboardStore(storage: storage, defaults: defaults, migrateLegacy: false)
+        store.accentPalette = .classic
+
+        let samples: [ClipboardEntry] = [
+            ClipboardEntry(
+                kind: .text,
+                text: "DistributedNotificationCenter.default().postNotificationName(\n    EventName.appearanceChanged,\n    object: nil,\n    userInfo: [\"mode\": mode, \"source\": \"ClipStack\"],\n    deliverImmediately: true\n)",
+                sourceApp: "Xcode",
+                isFavorite: true,
+                alias: "suite-theme",
+                snippetGroup: "SuSuite"
+            ),
+            ClipboardEntry(
+                kind: .link,
+                text: "https://wanglinwuying.github.io/SuSuite/",
+                sourceApp: "Safari",
+                isFavorite: true,
+                alias: "portal",
+                snippetGroup: "SuSuite"
+            ),
+            ClipboardEntry(
+                kind: .color,
+                text: "#1D6FE2",
+                colorHex: "#1D6FE2",
+                sourceApp: "Figma",
+                alias: "ultramarine",
+                snippetGroup: "色板"
+            ),
+            ClipboardEntry(
+                kind: .text,
+                text: "傍晚六点半，潮水退过邮局石阶，信封上的朱砂邮戳在湿冷的海风里依然清晰。",
+                sourceApp: "MarkWrite",
+                isFavorite: true,
+                alias: "tide-opening",
+                snippetGroup: "潮汐邮局"
+            ),
+            ClipboardEntry(
+                kind: .text,
+                text: "brew tap wangLinWuYing/tap && brew install --cask clipstack calendartodo markwrite activitylogger",
+                sourceApp: "Terminal",
+                snippetGroup: "命令"
+            ),
+            ClipboardEntry(
+                kind: .color,
+                text: "#1E8C76",
+                colorHex: "#1E8C76",
+                sourceApp: "Figma",
+                alias: "pine-jade",
+                snippetGroup: "色板"
+            ),
+        ]
+        for entry in samples.reversed() {
+            store.add(entry)
+        }
+
+        let size = NSSize(width: 1080, height: 675)
+        for (isDark, fileName) in [(false, "clipstack.png"), (true, "clipstack-dark.png")] {
+            let panel = ClipboardPanelView(
+                store: store,
+                quick: false,
+                close: {},
+                openLibrary: {},
+                openQuick: {},
+                openSettings: {},
+                paste: { _, _ in },
+                pasteRaw: { _ in },
+                pasteNextStack: {}
+            )
+            .frame(width: size.width, height: size.height)
+            .environment(\.colorScheme, isDark ? .dark : .light)
+
+            let hosting = NSHostingView(rootView: panel)
+            let appearance = NSAppearance(named: isDark ? .darkAqua : .aqua)
+            hosting.appearance = appearance
+            let window = NSWindow(
+                contentRect: NSRect(origin: .zero, size: size),
+                styleMask: [.titled],
+                backing: .buffered,
+                defer: false
+            )
+            window.appearance = appearance
+            hosting.frame = NSRect(origin: .zero, size: size)
+            window.contentView = hosting
+            window.layoutIfNeeded()
+            hosting.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.35))
+
+            guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds),
+                  let png = {
+                      hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                      return rep.representation(using: .png, properties: [:])
+                  }() else {
+                XCTFail("Failed to render ClipStack screenshot \(fileName)")
+                return
+            }
+            try png.write(to: dirURL.appendingPathComponent(fileName), options: .atomic)
+        }
     }
 }

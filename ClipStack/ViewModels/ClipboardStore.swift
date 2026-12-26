@@ -200,6 +200,11 @@ final class ClipboardStore: ObservableObject {
             defaults.set(autoPauseOnMeeting, forKey: Self.autoPauseOnMeetingKey)
         }
     }
+    @Published var autoPauseOnFocus: Bool {
+        didSet {
+            defaults.set(autoPauseOnFocus, forKey: Self.autoPauseOnFocusKey)
+        }
+    }
     @Published var syncSuiteAppearance: Bool {
         didSet {
             defaults.set(syncSuiteAppearance, forKey: Self.syncSuiteAppearanceKey)
@@ -277,6 +282,7 @@ final class ClipboardStore: ObservableObject {
     private static let snippetTriggerPrefixKey = "clipstack.snippetTriggerPrefix.v1"
     private static let onboardingCompletedKey = "clipstack.onboardingCompleted.v2"
     private static let autoPauseOnMeetingKey = "clipstack.autoPauseOnMeeting.v1"
+    private static let autoPauseOnFocusKey = "clipstack.autoPauseOnFocus.v1"
     private static let syncSuiteAppearanceKey = "clipstack.syncSuiteAppearance.v1"
 
     static let defaultExcludedApps: [String] = [
@@ -377,6 +383,7 @@ final class ClipboardStore: ObservableObject {
         self.onboardingCompleted = defaults.bool(forKey: Self.onboardingCompletedKey)
         self.autoPauseOnMeeting = defaults.object(forKey: Self.autoPauseOnMeetingKey) != nil
             ? defaults.bool(forKey: Self.autoPauseOnMeetingKey) : true
+        self.autoPauseOnFocus = defaults.bool(forKey: Self.autoPauseOnFocusKey)
         self.syncSuiteAppearance = defaults.object(forKey: Self.syncSuiteAppearanceKey) != nil
             ? defaults.bool(forKey: Self.syncSuiteAppearanceKey) : true
 

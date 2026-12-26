@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -10,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var cancellables: Set<AnyCancellable> = []
     private var suiteObservers: [NSObjectProtocol] = []
+    private var pausedByFocus = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -162,6 +164,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         suiteObservers.append(obs)
+
+        let focusStartObs = DistributedNotificationCenter.default().addObserver(
+            forName: LocalSuiteBridge.focusStartedNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let rawMinutes = (note.userInfo?["minutes"] as? Int) ?? 25
+            let project = (note.userInfo?["project"] as? String) ?? ""
+            Task { @MainActor [weak self] in
+                guard let self, self.store.autoPauseOnFocus, !self.store.isPaused else { return }
+                let pauseMinutes = max(5, min(180, rawMinutes))
+                self.pausedByFocus = true
+                self.store.pauseMonitoring(minutes: pauseMinutes)
+                HUDPanelController.shared.show(
+                    icon: "moon.zzz.fill",
+                    title: L10n.text("进入专注：已静默监听 \(pauseMinutes) 分钟", en: "Focus Started: Muted for \(pauseMinutes)m"),
+                    subtitle: project.isEmpty ? nil : project,
+                    tint: Color(red: 0.875, green: 0.420, blue: 0.153)
+                )
+            }
+        }
+        suiteObservers.append(focusStartObs)
+
+        let focusEndObs = DistributedNotificationCenter.default().addObserver(
+            forName: LocalSuiteBridge.focusEndedNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.pausedByFocus else { return }
+                self.pausedByFocus = false
+                if self.store.isPaused {
+                    self.store.resumeMonitoring()
+                }
+            }
+        }
+        suiteObservers.append(focusEndObs)
 
         let themeObs = DistributedNotificationCenter.default().addObserver(
             forName: LocalSuiteBridge.appearanceChangedNotification,

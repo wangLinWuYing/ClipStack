@@ -64,9 +64,11 @@ enum URLCommand: Equatable {
     }
 }
 
-/// LocalSuite 生态跨应用调用工具（严格遵循隐私红线：保险箱与阅后即焚条目禁止外发）。
+/// 素序 · SuSuite 生态跨应用调用工具（严格遵循隐私红线：保险箱与阅后即焚条目禁止外发）。
 enum LocalSuiteBridge {
     static let meetingStartingNotification = Notification.Name("com.wanglinwuying.suite.meeting.starting")
+    static let focusStartedNotification = Notification.Name("com.wanglinwuying.suite.focus.started")
+    static let focusEndedNotification = Notification.Name("com.wanglinwuying.suite.focus.ended")
     static let appearanceChangedNotification = Notification.Name("com.wanglinwuying.suite.appearance.changed")
 
     static func postAppearanceChanged(mode: AppThemeMode) {

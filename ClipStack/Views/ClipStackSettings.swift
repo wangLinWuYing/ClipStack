@@ -431,6 +431,10 @@ struct ClipStackSettings: View {
                     Text(L10n.text("会议期间自动隐身", en: "Auto-Incognito During Meetings"))
                     Text(L10n.text("CalendarTodo 会前提醒触发时暂停监听，避免共享屏幕暴露剪贴板。", en: "Pauses monitoring on CalendarTodo meeting alerts to protect screen sharing."))
                 }
+                Toggle(isOn: $store.autoPauseOnFocus) {
+                    Text(L10n.text("专注期间自动静默", en: "Auto-Mute During Focus"))
+                    Text(L10n.text("CalendarTodo 开启番茄钟时暂停监听，专注结束自动恢复。", en: "Pauses monitoring when CalendarTodo starts a Pomodoro and resumes on finish."))
+                }
                 DisclosureGroup(L10n.text("自动化与 URL Scheme", en: "Automation & URL Schemes")) {
                     LabeledContent(L10n.text("打开 / 搜索", en: "Open / Search"), value: "clipstack://search?q=关键词")
                     LabeledContent(L10n.text("收藏短语", en: "Save Snippet"), value: "clipstack://save-snippet?text=正文&group=分组")
@@ -465,6 +469,7 @@ struct ClipStackSettings: View {
             }
         }
         .formStyle(.grouped)
+        .tint(Color(red: 0.114, green: 0.435, blue: 0.886))
         .onAppear { refreshStatus() }
         .onChange(of: store.entries.count) { diskUsage = store.diskUsageBytes() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
