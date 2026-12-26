@@ -205,7 +205,7 @@ packaging/
 
 ## 素序 · SuSuite 原生效率生态
 
-ClipStack 是零依赖、纯本地 macOS 效率四件套 [素序 · SuSuite](https://wanglinwuying.github.io/LocalSuite/)（[总览仓库](https://github.com/wangLinWuYing/LocalSuite)）的捕获与素材中枢，单品完全独立可用，与其他三款原生应用组合时自动解锁联动与跨应用浅色/深色外观同步（严格遵守隐私红线：加密保险箱与阅后即焚条目绝不外发）：
+ClipStack 是零依赖、纯本地 macOS 效率四件套 [素序 · SuSuite](https://wanglinwuying.github.io/SuSuite/)（[总览仓库](https://github.com/wangLinWuYing/SuSuite)）的捕获与素材中枢，单品完全独立可用，与其他三款原生应用组合时自动解锁联动与跨应用浅色/深色外观同步（严格遵守隐私红线：加密保险箱与阅后即焚条目绝不外发）：
 
 | 应用 | 定位 | 与 ClipStack 的联动 |
 | --- | --- | --- |

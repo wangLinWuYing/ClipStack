@@ -721,7 +721,7 @@ private struct LocalSuiteStripView: View {
                 Button {
                     if let url = appURL, !isSelf {
                         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
-                    } else if !installed, let portal = URL(string: "https://wanglinwuying.github.io/LocalSuite/") {
+                    } else if !installed, let portal = URL(string: "https://wanglinwuying.github.io/SuSuite/") {
                         NSWorkspace.shared.open(portal)
                     }
                 } label: {
