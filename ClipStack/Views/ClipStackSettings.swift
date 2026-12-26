@@ -421,18 +421,20 @@ struct ClipStackSettings: View {
                 }
             }
 
-            Section(L10n.text("LocalSuite 生态联动与 URL Scheme", en: "LocalSuite & URL Scheme Automation")) {
+            Section(L10n.text("LocalSuite 生态协同", en: "LocalSuite Continuity")) {
+                LocalSuiteStripView(currentScheme: "clipstack")
                 Toggle(isOn: $store.autoPauseOnMeeting) {
-                    Label(
-                        L10n.text("CalendarTodo 会前提醒时自动开启隐身暂停", en: "Auto-pause on CalendarTodo Meeting Alert"),
-                        systemImage: "eye.slash"
-                    )
-                    Text(L10n.text("会议开始前自动暂停监听，防止共享屏幕或投屏时暴露剪贴板。", en: "Prevents clipboard exposure during screen sharing."))
+                    Text(L10n.text("会议期间自动隐身", en: "Auto-Incognito During Meetings"))
+                    Text(L10n.text("CalendarTodo 会前提醒触发时暂停监听，避免共享屏幕暴露剪贴板。", en: "Pauses monitoring on CalendarTodo meeting alerts to protect screen sharing."))
                 }
-                LabeledContent("打开 / 搜索", value: "clipstack://search?q=关键词")
-                LabeledContent("收藏外部短语", value: "clipstack://save-snippet?text=正文&group=分组")
-                LabeledContent("粘贴栈下一条", value: "clipstack://paste-next")
-                LabeledContent("隐身暂停 / 恢复", value: "clipstack://pause?minutes=5  ·  clipstack://resume")
+                DisclosureGroup(L10n.text("自动化与 URL Scheme", en: "Automation & URL Schemes")) {
+                    LabeledContent(L10n.text("打开 / 搜索", en: "Open / Search"), value: "clipstack://search?q=关键词")
+                    LabeledContent(L10n.text("收藏短语", en: "Save Snippet"), value: "clipstack://save-snippet?text=正文&group=分组")
+                    LabeledContent(L10n.text("粘贴栈下一条", en: "Paste Stack Next"), value: "clipstack://paste-next")
+                    LabeledContent(L10n.text("隐身 / 恢复", en: "Pause / Resume"), value: "clipstack://pause?minutes=5 · clipstack://resume")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
 
             Section(L10n.text("关于与更新", en: "About & Updates")) {
@@ -687,5 +689,74 @@ private struct ShortcutRecorderButton: View {
             NSEvent.removeMonitor(monitor)
             self.monitor = nil
         }
+    }
+}
+
+private struct LocalSuiteStripView: View {
+    let currentScheme: String
+
+    private struct SuiteMember: Identifiable {
+        let id: String
+        let name: String
+        let fallbackSymbol: String
+    }
+
+    private let members: [SuiteMember] = [
+        .init(id: "clipstack", name: "ClipStack", fallbackSymbol: "doc.on.clipboard"),
+        .init(id: "calendartodo", name: "CalendarTodo", fallbackSymbol: "calendar"),
+        .init(id: "markwrite", name: "墨写", fallbackSymbol: "doc.text"),
+        .init(id: "activitylogger", name: "ActivityLogger", fallbackSymbol: "chart.bar.xaxis")
+    ]
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(members) { m in
+                let isSelf = m.id == currentScheme
+                let appURL = URL(string: "\(m.id)://").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
+                let installed = isSelf || appURL != nil
+                Button {
+                    if let url = appURL, !isSelf {
+                        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+                    } else if !installed, let portal = URL(string: "https://wanglinwuying.github.io/LocalSuite/") {
+                        NSWorkspace.shared.open(portal)
+                    }
+                } label: {
+                    VStack(spacing: 5) {
+                        if let appURL {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
+                                .resizable()
+                                .frame(width: 26, height: 26)
+                        } else {
+                            Image(systemName: m.fallbackSymbol)
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 26, height: 26)
+                        }
+                        Text(m.name)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(installed ? .primary : .secondary)
+                            .lineLimit(1)
+                        HStack(spacing: 3) {
+                            Circle()
+                                .fill(isSelf ? Color.accentColor : (installed ? Color.green : Color.secondary.opacity(0.35)))
+                                .frame(width: 5, height: 5)
+                            Text(isSelf ? L10n.text("本应用", en: "Current") : (installed ? L10n.text("已就绪", en: "Ready") : L10n.text("未安装", en: "Install")))
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 4)
+                    .background(Color.primary.opacity(isSelf ? 0.06 : 0.03), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(isSelf ? 0.14 : 0.07), lineWidth: 0.5)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
