@@ -181,7 +181,7 @@ struct ClipboardPanelView: View {
         .onChange(of: favoritesOnly) { selectedID = nil }
         .onChange(of: sourceAppFilter) { selectedID = nil }
         .onChange(of: selectedGroup) { selectedID = nil }
-        .onChange(of: store.pendingSearchQuery) { _, pending in
+        .onChange(of: store.pendingSearchQuery, initial: true) { _, pending in
             guard !quick, let pending else { return }
             search = pending
             store.pendingSearchQuery = nil
@@ -384,7 +384,7 @@ struct ClipboardPanelView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: quick ? 20 : 14, weight: .medium))
                     .foregroundStyle(editing ? tint : .secondary)
-                PanelSearch(text: $search, focused: $editing, quick: quick, move: { step in
+                PanelSearch(text: $search, focused: $editing, quick: quick, isSuspended: showActionPalette, move: { step in
                     guard !entries.isEmpty else { return }
                     selectedID = entries[min(max(0, index + step), entries.count - 1)].id
                 }, choose: { number, plainText in

@@ -471,7 +471,7 @@ final class ClipboardStore: ObservableObject {
 
     func publishWidgetSnapshot() {
         let widgetItems = entries
-            .filter { !$0.isLocked }
+            .filter { !$0.isLocked && !$0.burnAfterPaste }
             .prefix(8)
             .map { entry in
                 WidgetClipItem(
@@ -503,7 +503,10 @@ final class ClipboardStore: ObservableObject {
         let expiredSet = Set(expiredIDs)
         entries.removeAll { expiredSet.contains($0.id) }
         expired.forEach { storage.deleteAssociatedFiles(for: $0) }
+        expiredIDs.forEach { unlockedVaultTexts.removeValue(forKey: $0) }
+        pasteStack.removeAll { expiredSet.contains($0.id) }
         storage.deleteEntryRows(ids: expiredIDs, fallbackAll: { self.entries })
+        publishWidgetSnapshot()
         return expired.count
     }
 
@@ -604,18 +607,26 @@ final class ClipboardStore: ObservableObject {
               entries[index].kind == .text || entries[index].kind == .link || entries[index].kind == .color else {
             return false
         }
-        let secret = entries[index].plainTextValue
-        guard !secret.isEmpty, let cipher = try? vault.encrypt(secret) else { return false }
+        let rawSecret: String
+        if entries[index].kind == .color {
+            rawSecret = entries[index].colorHex ?? entries[index].text ?? ""
+        } else {
+            rawSecret = entries[index].text ?? ""
+        }
+        guard !rawSecret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let cipher = try? vault.encrypt(rawSecret) else { return false }
         storage.deleteRichData(fileName: entries[index].rtfFileName)
         storage.deleteRichData(fileName: entries[index].htmlFileName)
         entries[index].rtfFileName = nil
         entries[index].htmlFileName = nil
         entries[index].text = nil
+        entries[index].colorHex = nil
         entries[index].isLocked = true
         entries[index].encryptedPayload = cipher
         entries[index].isFavorite = true
         unlockedVaultTexts.removeValue(forKey: entry.id)
         storage.upsertEntry(entries[index], fallbackAll: { self.entries })
+        publishWidgetSnapshot()
         return true
     }
 
@@ -657,11 +668,17 @@ final class ClipboardStore: ObservableObject {
             return .failure(err)
         case .success(let plaintext):
             guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return .success(()) }
-            entries[index].text = plaintext
+            if entries[index].kind == .color {
+                entries[index].colorHex = plaintext
+                entries[index].text = plaintext
+            } else {
+                entries[index].text = plaintext
+            }
             entries[index].isLocked = false
             entries[index].encryptedPayload = nil
             unlockedVaultTexts.removeValue(forKey: entry.id)
             storage.upsertEntry(entries[index], fallbackAll: { self.entries })
+            publishWidgetSnapshot()
             return .success(())
         }
     }
@@ -670,6 +687,7 @@ final class ClipboardStore: ObservableObject {
         guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
         entries[index].burnAfterPaste.toggle()
         storage.upsertEntry(entries[index], fallbackAll: { self.entries })
+        publishWidgetSnapshot()
     }
 
     func addCustomScript(name: String, command: String) {
@@ -880,8 +898,31 @@ final class ClipboardStore: ObservableObject {
             if let newFile = incoming.imageFileName, newFile != first.imageFileName {
                 storage.deleteImage(fileName: newFile)
             }
+            if let newRTF = incoming.rtfFileName, newRTF != first.rtfFileName {
+                storage.deleteRichData(fileName: newRTF)
+            }
+            if let newHTML = incoming.htmlFileName, newHTML != first.htmlFileName {
+                storage.deleteRichData(fileName: newHTML)
+            }
+            var merged = false
+            if incoming.isFavorite && !entries[0].isFavorite {
+                entries[0].isFavorite = true
+                merged = true
+            }
+            if let alias = incoming.alias, !alias.isEmpty, entries[0].alias != alias {
+                entries[0].alias = alias
+                merged = true
+            }
+            if let group = incoming.snippetGroup, !group.isEmpty, entries[0].snippetGroup != group {
+                entries[0].snippetGroup = group
+                merged = true
+            }
+            if merged {
+                storage.upsertEntry(entries[0], fallbackAll: { self.entries })
+                publishWidgetSnapshot()
+            }
             if isStackRecording {
-                enqueueToStack(first)
+                enqueueToStack(entries[0])
             }
             return
         }
@@ -997,6 +1038,13 @@ final class ClipboardStore: ObservableObject {
 
     // MARK: - Paste Stack
 
+    func stopMonitoring() {
+        timer?.invalidate()
+        timer = nil
+        pauseTimer?.invalidate()
+        pauseTimer = nil
+    }
+
     func toggleStackRecording() {
         isStackRecording.toggle()
     }
@@ -1030,6 +1078,21 @@ final class ClipboardStore: ObservableObject {
     // MARK: - Copy, Paste, Edit, Batch & Snippets
 
     func copy(_ entry: ClipboardEntry) {
+        if entry.isLocked {
+            guard let secret = unlockedVaultTexts[entry.id] else { return }
+            copyRawString(secret)
+            let clearChangeCount = lastChangeCount
+            playFeedbackSound(stackPop: false)
+            if vaultAutoClearSeconds > 0 {
+                let delay = vaultAutoClearSeconds
+                DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(delay)) { [weak self] in
+                    guard let self, self.pasteboard.changeCount == clearChangeCount else { return }
+                    self.pasteboard.clearContents()
+                    self.lastChangeCount = self.pasteboard.changeCount
+                }
+            }
+            return
+        }
         let currentClip = pasteboard.string(forType: .string)
         pasteboard.clearContents()
         write(entry, currentClipboardText: currentClip)
@@ -1166,8 +1229,10 @@ final class ClipboardStore: ObservableObject {
         let removed = entries.filter { ids.contains($0.id) }
         entries.removeAll { ids.contains($0.id) }
         removed.forEach { storage.deleteAssociatedFiles(for: $0) }
+        ids.forEach { unlockedVaultTexts.removeValue(forKey: $0) }
         pasteStack.removeAll { ids.contains($0.id) }
         storage.deleteEntryRows(ids: Array(ids), fallbackAll: { self.entries })
+        publishWidgetSnapshot()
     }
 
     func updateSnippet(_ entry: ClipboardEntry, alias: String?, group: String?) {
@@ -1193,6 +1258,7 @@ final class ClipboardStore: ObservableObject {
     func delete(_ entry: ClipboardEntry) {
         entries.removeAll { $0.id == entry.id }
         storage.deleteAssociatedFiles(for: entry)
+        unlockedVaultTexts.removeValue(forKey: entry.id)
         pasteStack.removeAll { $0.id == entry.id }
         storage.deleteEntryRows(ids: [entry.id], fallbackAll: { self.entries })
         publishWidgetSnapshot()
@@ -1200,8 +1266,11 @@ final class ClipboardStore: ObservableObject {
 
     func clearNonFavorites() {
         let removed = entries.filter { !$0.isFavorite }
+        let removedIDs = Set(removed.map(\.id))
         entries.removeAll { !$0.isFavorite }
         removed.forEach { storage.deleteAssociatedFiles(for: $0) }
+        removedIDs.forEach { unlockedVaultTexts.removeValue(forKey: $0) }
+        pasteStack.removeAll { removedIDs.contains($0.id) }
         storage.deleteEntryRows(ids: removed.map(\.id), fallbackAll: { self.entries })
         publishWidgetSnapshot()
     }
@@ -1239,6 +1308,7 @@ final class ClipboardStore: ObservableObject {
         let evicted = Array(regular.dropFirst(regularLimit))
         for item in evicted {
             storage.deleteAssociatedFiles(for: item)
+            unlockedVaultTexts.removeValue(forKey: item.id)
         }
         // Maintain chronological order among kept entries.
         let keptIDs = Set(favorites.map(\.id)).union(keptRegular.map(\.id))
@@ -1259,8 +1329,11 @@ final class ClipboardStore: ObservableObject {
     private func readCurrentPasteboardEntry() -> ClipboardEntry? {
         let sourceApp = currentSourceAppName()
 
-        if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: nil) as? [NSURL], !urls.isEmpty {
-            return ClipboardEntry(kind: .file, fileURLs: urls.map { $0 as URL }, sourceApp: sourceApp)
+        if let urls = pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL], !urls.isEmpty, urls.allSatisfy(\.isFileURL) {
+            return ClipboardEntry(kind: .file, fileURLs: urls, sourceApp: sourceApp)
         }
 
         if let color = NSColor(from: pasteboard) {

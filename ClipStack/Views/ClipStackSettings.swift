@@ -669,12 +669,23 @@ private struct ShortcutRecorderButton: View {
         }
         .buttonStyle(.plain)
         .onDisappear { stopRecording() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
+            stopRecording()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in
+            stopRecording()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            stopRecording()
+        }
     }
 
     private func startRecording() {
         stopRecording()
         recording = true
+        let targetWindow = NSApp.keyWindow
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.window === targetWindow else { return event }
             if Int(event.keyCode) == kVK_Escape {
                 stopRecording()
                 return nil

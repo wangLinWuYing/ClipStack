@@ -71,9 +71,19 @@ final class VaultCrypto {
         if let overrideKey { return overrideKey }
         if let cachedKey { return cachedKey }
 
-        if let existing = readKeychainKey() {
+        switch readKeychainKey() {
+        case .found(let existing):
             cachedKey = existing
             return existing
+        case .notFound:
+            break
+        case .error:
+            // Do not overwrite an existing Keychain master key on transient/denied Keychain errors.
+            if let fileKey = readFallbackKeyFile() {
+                cachedKey = fileKey
+                return fileKey
+            }
+            throw VaultError.decryptionFailed
         }
 
         if let fileKey = readFallbackKeyFile() {
@@ -83,13 +93,19 @@ final class VaultCrypto {
 
         let newKey = SymmetricKey(size: .bits256)
         if !saveKeychainKey(newKey) {
-            saveFallbackKeyFile(newKey)
+            try saveFallbackKeyFile(newKey)
         }
         cachedKey = newKey
         return newKey
     }
 
-    private func readKeychainKey() -> SymmetricKey? {
+    private enum KeychainReadResult {
+        case found(SymmetricKey)
+        case notFound
+        case error(OSStatus)
+    }
+
+    private func readKeychainKey() -> KeychainReadResult {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
@@ -99,21 +115,31 @@ final class VaultCrypto {
         ]
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data, data.count == 32 else { return nil }
-        return SymmetricKey(data: data)
+        if status == errSecSuccess, let data = item as? Data, data.count == 32 {
+            return .found(SymmetricKey(data: data))
+        }
+        if status == errSecItemNotFound {
+            return .notFound
+        }
+        return .error(status)
     }
 
     private func saveKeychainKey(_ key: SymmetricKey) -> Bool {
         let data = key.withUnsafeBytes { Data($0) }
-        let query: [String: Any] = [
+        let deleteQuery: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: keychainService,
+            kSecAttrAccount as String: keychainAccount
+        ]
+        SecItemDelete(deleteQuery as CFDictionary)
+        let addQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
             kSecAttrAccount as String: keychainAccount,
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         ]
-        SecItemDelete(query as CFDictionary)
-        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+        return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
     }
 
     private var fallbackKeyURL: URL {
@@ -125,9 +151,9 @@ final class VaultCrypto {
         return SymmetricKey(data: data)
     }
 
-    private func saveFallbackKeyFile(_ key: SymmetricKey) {
+    private func saveFallbackKeyFile(_ key: SymmetricKey) throws {
         let data = key.withUnsafeBytes { Data($0) }
-        try? data.write(to: fallbackKeyURL, options: [.atomic])
+        try data.write(to: fallbackKeyURL, options: [.atomic])
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fallbackKeyURL.path)
     }
 }

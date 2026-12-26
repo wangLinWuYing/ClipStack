@@ -8,6 +8,7 @@ struct PanelSearch: NSViewRepresentable {
     @Binding var text: String
     @Binding var focused: Bool
     let quick: Bool
+    var isSuspended: Bool = false
     let move: (Int) -> Void
     let choose: (Int?, Bool) -> Void
     let escape: () -> Void
@@ -64,11 +65,17 @@ struct PanelSearch: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self, weak field] event in
                 guard let self, let field, let window = field.window,
                       window.isKeyWindow, event.window === window, window.attachedSheet == nil else { return event }
+                if self.owner.isSuspended { return event }
                 if event.type == .leftMouseDown {
                     if field.currentEditor() != nil,
                        !field.bounds.contains(field.convert(event.locationInWindow, from: nil)) {
                         window.makeFirstResponder(nil)
                     }
+                    return event
+                }
+                // Never hijack keystrokes when another NSTextView (e.g. inline editor or palette TextField) has focus.
+                if let responder = window.firstResponder as? NSTextView,
+                   responder !== field.currentEditor() {
                     return event
                 }
                 return self.handle(event, in: window, field: field) ? nil : event

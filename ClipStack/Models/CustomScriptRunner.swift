@@ -52,23 +52,39 @@ enum CustomScriptRunner {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
-        try process.run()
-
-        if let data = input.data(using: .utf8) {
-            stdinPipe.fileHandleForWriting.write(data)
-        }
-        try? stdinPipe.fileHandleForWriting.close()
-
         let semaphore = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in semaphore.signal() }
 
-        if semaphore.wait(timeout: .now() + timeoutSeconds) == .timedOut {
-            process.terminate()
-            throw CustomScriptError.timedOut
+        try process.run()
+
+        // Drain stdout/stderr concurrently so outputs >64KB never deadlock the pipe buffer.
+        let ioGroup = DispatchGroup()
+        var outData = Data()
+        var errData = Data()
+
+        ioGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+            ioGroup.leave()
+        }
+        ioGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+            ioGroup.leave()
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            if let data = input.data(using: .utf8) {
+                try? stdinPipe.fileHandleForWriting.write(contentsOf: data)
+            }
+            try? stdinPipe.fileHandleForWriting.close()
         }
 
-        let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+        if semaphore.wait(timeout: .now() + timeoutSeconds) == .timedOut {
+            process.terminate()
+            _ = ioGroup.wait(timeout: .now() + 1.0)
+            throw CustomScriptError.timedOut
+        }
+        _ = ioGroup.wait(timeout: .now() + 2.0)
 
         if process.terminationStatus != 0 {
             let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

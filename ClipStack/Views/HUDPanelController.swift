@@ -8,6 +8,7 @@ final class HUDPanelController {
 
     private var panel: NSPanel?
     private var dismissTask: Task<Void, Never>?
+    private var presentationToken: UInt64 = 0
 
     func show(icon: String, title: String, subtitle: String? = nil, tint: Color = .accentColor, duration: Double = 1.4) {
         DispatchQueue.main.async { [weak self] in
@@ -17,6 +18,8 @@ final class HUDPanelController {
 
     private func presentHUD(icon: String, title: String, subtitle: String?, tint: Color, duration: Double) {
         dismissTask?.cancel()
+        presentationToken &+= 1
+        let token = presentationToken
 
         let content = HUDPillView(icon: icon, title: title, subtitle: subtitle, tint: tint)
         let hosting = NSHostingView(rootView: content)
@@ -67,15 +70,14 @@ final class HUDPanelController {
 
         dismissTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(duration))
-            guard !Task.isCancelled, let self, let current = self.panel else { return }
+            guard !Task.isCancelled, let self, self.presentationToken == token, let current = self.panel else { return }
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.22
                 current.animator().alphaValue = 0
-            }, completionHandler: {
+            }, completionHandler: { [weak self] in
                 Task { @MainActor in
-                    if current.alphaValue <= 0.01 {
-                        current.orderOut(nil)
-                    }
+                    guard let self, self.presentationToken == token else { return }
+                    current.orderOut(nil)
                 }
             })
         }

@@ -14,20 +14,26 @@ final class ClipboardDatabase {
     }
 
     deinit {
-        if let db {
-            sqlite3_close_v2(db)
-        }
+        close()
     }
 
     var isOpen: Bool { db != nil }
+
+    func close() {
+        guard let handle = db else { return }
+        _ = exec("PRAGMA wal_checkpoint(TRUNCATE);")
+        sqlite3_close_v2(handle)
+        db = nil
+    }
 
     private func open() {
         var handle: OpaquePointer?
         let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
         if sqlite3_open_v2(databaseURL.path, &handle, flags, nil) == SQLITE_OK {
             db = handle
-            exec("PRAGMA journal_mode = WAL;")
-            exec("PRAGMA synchronous = NORMAL;")
+            _ = exec("PRAGMA busy_timeout = 5000;")
+            _ = exec("PRAGMA journal_mode = WAL;")
+            _ = exec("PRAGMA synchronous = NORMAL;")
         } else {
             if let handle { sqlite3_close(handle) }
             db = nil
@@ -86,22 +92,27 @@ final class ClipboardDatabase {
     }
 
     func replaceAll(_ entries: [ClipboardEntry]) {
-        guard db != nil else { return }
-        exec("BEGIN IMMEDIATE TRANSACTION;")
-        exec("DELETE FROM entries;")
-        exec("DELETE FROM entries_fts;")
+        guard db != nil, exec("BEGIN IMMEDIATE TRANSACTION;") else { return }
+        guard exec("DELETE FROM entries;"), exec("DELETE FROM entries_fts;") else {
+            _ = exec("ROLLBACK;")
+            return
+        }
         for entry in entries {
             insertRow(entry)
         }
-        exec("COMMIT;")
+        if !exec("COMMIT;") {
+            _ = exec("ROLLBACK;")
+        }
     }
 
     func upsert(_ entry: ClipboardEntry) {
-        guard db != nil else { return }
-        exec("BEGIN IMMEDIATE TRANSACTION;")
+        guard db != nil, let payload = try? JSONEncoder().encode(entry) else { return }
+        guard exec("BEGIN IMMEDIATE TRANSACTION;") else { return }
         deleteRow(id: entry.id)
-        insertRow(entry)
-        exec("COMMIT;")
+        insertRow(entry, preencodedPayload: payload)
+        if !exec("COMMIT;") {
+            _ = exec("ROLLBACK;")
+        }
     }
 
     func delete(id: UUID) {
@@ -109,12 +120,13 @@ final class ClipboardDatabase {
     }
 
     func delete(ids: [UUID]) {
-        guard db != nil, !ids.isEmpty else { return }
-        exec("BEGIN IMMEDIATE TRANSACTION;")
+        guard db != nil, !ids.isEmpty, exec("BEGIN IMMEDIATE TRANSACTION;") else { return }
         for id in ids {
             deleteRow(id: id)
         }
-        exec("COMMIT;")
+        if !exec("COMMIT;") {
+            _ = exec("ROLLBACK;")
+        }
     }
 
     func vacuum() {
@@ -151,8 +163,8 @@ final class ClipboardDatabase {
         return ids
     }
 
-    private func insertRow(_ entry: ClipboardEntry) {
-        guard let db, let payload = try? JSONEncoder().encode(entry) else { return }
+    private func insertRow(_ entry: ClipboardEntry, preencodedPayload: Data? = nil) {
+        guard let db, let payload = preencodedPayload ?? (try? JSONEncoder().encode(entry)) else { return }
         let insertSQL = """
         INSERT OR REPLACE INTO entries (id, created_at, is_favorite, kind, duplicate_key, payload_json)
         VALUES (?, ?, ?, ?, ?, ?);
@@ -194,8 +206,9 @@ final class ClipboardDatabase {
         }
     }
 
-    private func exec(_ sql: String) {
-        guard let db else { return }
-        sqlite3_exec(db, sql, nil, nil, nil)
+    @discardableResult
+    private func exec(_ sql: String) -> Bool {
+        guard let db else { return false }
+        return sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK
     }
 }

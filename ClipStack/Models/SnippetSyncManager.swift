@@ -83,6 +83,7 @@ final class SnippetSyncManager {
     }
 
     private static func isPortable(_ entry: ClipboardEntry) -> Bool {
+        guard !entry.isLocked, !entry.burnAfterPaste else { return false }
         switch entry.kind {
         case .text, .link, .color:
             return true

@@ -44,6 +44,10 @@ final class ClipboardStorage {
         try? fileManager.createDirectory(at: richDataDirectory, withIntermediateDirectories: true)
     }
 
+    func close() {
+        database.close()
+    }
+
     func loadEntries(migrateLegacyDefaults: Bool = true) -> [ClipboardEntry] {
         ensureDirectories()
         if database.isOpen, database.count() > 0 {
@@ -56,6 +60,10 @@ final class ClipboardStorage {
             let migrated = migrateInlineImagesIfNeeded(entries)
             if database.isOpen, !migrated.isEmpty {
                 database.replaceAll(migrated)
+                // Rename migrated history.json so clearing the SQLite DB later never resurrects deleted items.
+                let migratedURL = baseDirectory.appendingPathComponent("history.json.migrated")
+                try? fileManager.removeItem(at: migratedURL)
+                try? fileManager.moveItem(at: historyFileURL, to: migratedURL)
             }
             return migrated
         }

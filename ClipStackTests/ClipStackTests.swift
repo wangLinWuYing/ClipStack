@@ -26,6 +26,10 @@ final class ClipStackTests: XCTestCase {
     }
 
     override func tearDownWithError() throws {
+        store?.stopMonitoring()
+        storage?.close()
+        store = nil
+        storage = nil
         if let defaultsSuiteName {
             UserDefaults.standard.removePersistentDomain(forName: defaultsSuiteName)
         }
@@ -852,8 +856,11 @@ final class ClipStackTests: XCTestCase {
         XCTAssertNil(LocalSuiteBridge.sendableText(for: burnEntry))
 
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("clipstack-suite-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: tempDir) }
         let storage = ClipboardStorage(directory: tempDir)
+        defer {
+            storage.close()
+            try? FileManager.default.removeItem(at: tempDir)
+        }
         let imgEntry = ClipboardEntry(kind: .image, imageData: Data([0x89, 0x50, 0x4E, 0x47]), sourceApp: "Preview")
         let staged = LocalSuiteBridge.stageImageForMarkWrite(entry: imgEntry, storage: storage)
         XCTAssertNotNil(staged)
@@ -894,8 +901,11 @@ final class ClipStackTests: XCTestCase {
         try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
 
         let mockDir = FileManager.default.temporaryDirectory.appendingPathComponent("clipstack-shot-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: mockDir) }
         let storage = ClipboardStorage(directory: mockDir)
+        defer {
+            storage.close()
+            try? FileManager.default.removeItem(at: mockDir)
+        }
         let suiteName = "clipstack.shot.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }

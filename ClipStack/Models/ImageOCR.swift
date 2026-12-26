@@ -10,8 +10,7 @@ struct ImageAnalysisResult: Sendable {
 enum ImageOCR {
     /// Performs offline text recognition and QR/barcode detection using Apple's native Vision framework.
     static func analyze(imageData: Data) -> ImageAnalysisResult {
-        guard let nsImage = NSImage(data: imageData),
-              let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        guard !imageData.isEmpty else {
             return ImageAnalysisResult(ocrText: nil, barcodes: [])
         }
 
@@ -23,7 +22,7 @@ enum ImageOCR {
 
         let barcodeRequest = VNDetectBarcodesRequest()
 
-        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+        let handler = VNImageRequestHandler(data: imageData, options: [:])
         try? handler.perform([textRequest, barcodeRequest])
 
         let lines = (textRequest.results ?? []).compactMap { $0.topCandidates(1).first?.string }

@@ -14,6 +14,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pausedByFocus = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            return
+        }
         NSApp.setActivationPolicy(.accessory)
         store.themeMode.apply()
         registerHotKeys()
@@ -22,16 +25,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeSuiteEvents()
         snippetExpander.updateEnabled(store.enableSnippetExpansion)
         store.startMonitoring()
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                if !self.store.onboardingCompleted {
-                    self.windows.showOnboarding()
-                } else {
-                    self.showLibrary()
-                }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if !self.store.onboardingCompleted {
+                self.windows.showOnboarding()
+            } else {
+                self.showLibrary()
             }
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        for observer in suiteObservers {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
+        suiteObservers.removeAll()
+        snippetExpander.updateEnabled(false)
+        store.stopMonitoring()
+        store.storage.close()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -127,7 +138,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.$isPaused
             .receive(on: RunLoop.main)
             .sink { [weak self] paused in
-                guard let button = self?.statusItem.button else { return }
+                guard let self else { return }
+                if !paused { self.pausedByFocus = false }
+                guard let button = self.statusItem.button else { return }
                 button.appearsDisabled = paused
                 button.toolTip = paused
                     ? L10n.text("ClipStack（已暂停监听）· 右键恢复监听", en: "ClipStack (Paused) · Right-click to resume")
@@ -149,11 +162,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { [weak self] note in
+            let rawDuration = (note.userInfo?["durationMinutes"] as? Int) ?? 45
+            let title = (note.userInfo?["title"] as? String) ?? ""
             Task { @MainActor [weak self] in
                 guard let self, self.store.autoPauseOnMeeting, !self.store.isPaused else { return }
-                let rawDuration = (note.userInfo?["durationMinutes"] as? Int) ?? 45
                 let pauseMinutes = max(15, min(120, rawDuration))
-                let title = (note.userInfo?["title"] as? String) ?? ""
                 self.store.pauseMonitoring(minutes: pauseMinutes)
                 HUDPanelController.shared.show(
                     icon: "eye.slash.fill",
