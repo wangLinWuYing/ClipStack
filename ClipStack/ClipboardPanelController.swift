@@ -51,7 +51,7 @@ final class ClipboardPanelController: NSObject {
             present(existing)
             return
         }
-        let window = NSWindow(
+        let window = EscDismissWindow(
             contentRect: NSRect(x: 0, y: 0, width: 540, height: 420),
             styleMask: [.titled, .closable],
             backing: .buffered,
@@ -246,8 +246,8 @@ final class ClipboardPanelController: NSObject {
     }
 
     private func makeSettings() -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 660),
-                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        let window = EscDismissWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 660),
+                                      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = L10n.text("ClipStack 设置", en: "ClipStack Settings")
         window.contentMinSize = NSSize(width: 480, height: 520)
         window.isReleasedWhenClosed = false
@@ -261,14 +261,36 @@ final class ClipboardPanelController: NSObject {
     }
 
     private func makeInsights() -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 580),
-                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        let window = EscDismissWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 580),
+                                      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = L10n.text("ClipStack 存储与使用洞察", en: "ClipStack Insights")
         window.contentMinSize = NSSize(width: 600, height: 480)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: InsightsView(store: store))
         window.center()
         return window
+    }
+}
+
+private final class EscDismissWindow: NSWindow {
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty {
+            cancelOperation(nil)
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        guard attachedSheet == nil else {
+            super.cancelOperation(sender)
+            return
+        }
+        if let textView = firstResponder as? NSTextView, textView.isFieldEditor {
+            makeFirstResponder(nil)
+            return
+        }
+        performClose(sender)
     }
 }
 
