@@ -838,16 +838,29 @@ final class ClipStackTests: XCTestCase {
         XCTAssertEqual(mwURL?.scheme, "markwrite")
         XCTAssertEqual(mwURL?.host, "append")
 
+        // 截图 + OCR URL 构造与临时落盘
+        let mwImgURL = LocalSuiteBridge.markWriteAppendURL(text: "OCR正文", imagePath: "/tmp/a.png", source: "Safari")
+        XCTAssertEqual(mwImgURL?.scheme, "markwrite")
+        XCTAssertTrue(mwImgURL?.absoluteString.contains("image=") == true)
+        XCTAssertTrue(mwImgURL?.absoluteString.contains("text=") == true)
+
         // 隐私红线：加密保险箱与阅后即焚条目禁止外发
         let lockedEntry = ClipboardEntry(kind: .text, text: "secret", isLocked: true)
         XCTAssertNil(LocalSuiteBridge.sendableText(for: lockedEntry))
         let burnEntry = ClipboardEntry(kind: .text, text: "once", burnAfterPaste: true)
         XCTAssertNil(LocalSuiteBridge.sendableText(for: burnEntry))
 
-        // 保存外部短语
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("clipstack-suite-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tempDir) }
         let storage = ClipboardStorage(directory: tempDir)
+        let imgEntry = ClipboardEntry(kind: .image, imageData: Data([0x89, 0x50, 0x4E, 0x47]), sourceApp: "Preview")
+        let staged = LocalSuiteBridge.stageImageForMarkWrite(entry: imgEntry, storage: storage)
+        XCTAssertNotNil(staged)
+        if let staged { try? FileManager.default.removeItem(at: staged) }
+        let burnImg = ClipboardEntry(kind: .image, imageData: Data([0x89, 0x50]), burnAfterPaste: true)
+        XCTAssertNil(LocalSuiteBridge.stageImageForMarkWrite(entry: burnImg, storage: storage))
+
+        // 保存外部短语
         let defaults = UserDefaults(suiteName: "clipstack.suite.test.\(UUID().uuidString)")!
         let store = ClipboardStore(storage: storage, defaults: defaults, migrateLegacy: false)
         let saved = store.saveExternalSnippet(text: "潮汐邮局金句", alias: "tide", group: "潮汐邮局")

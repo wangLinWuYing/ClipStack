@@ -1017,6 +1017,31 @@ struct ClipboardPanelView: View {
             }
         }
 
+        if !entry.isLocked && !entry.burnAfterPaste && entry.kind == .image {
+            items.append(PaletteActionItem(
+                id: "suite-send-markwrite-image",
+                title: L10n.text("发送截图到墨写素材箱（含 OCR）", en: "Send Screenshot + OCR to MarkWrite"),
+                subtitle: L10n.text("图片自动落盘至 assets/ 并附识别文字引文", en: "Copies image into assets/ with OCR quote"),
+                icon: "photo.badge.arrow.down",
+                keywords: "markwrite 墨写 image screenshot ocr inbox suite 截图 素材 写作"
+            ) {
+                if let imgURL = LocalSuiteBridge.stageImageForMarkWrite(entry: entry, storage: store.storage),
+                   let mwURL = LocalSuiteBridge.markWriteAppendURL(
+                       text: entry.ocrText,
+                       imagePath: imgURL.path,
+                       source: entry.sourceApp ?? "ClipStack"
+                   ) {
+                    NSWorkspace.shared.open(mwURL)
+                    HUDPanelController.shared.show(
+                        icon: "photo.badge.arrow.down",
+                        title: L10n.text("已发送截图到墨写素材箱", en: "Sent Screenshot to MarkWrite"),
+                        subtitle: entry.ocrText?.isEmpty == false ? L10n.text("已附 OCR 识别文字", en: "Includes OCR text") : entry.preview,
+                        tint: .indigo
+                    )
+                }
+            })
+        }
+
         if let sendText = LocalSuiteBridge.sendableText(for: entry) {
             if let todoURL = LocalSuiteBridge.calendarTodoAddURL(text: sendText) {
                 items.append(PaletteActionItem(
@@ -1036,7 +1061,8 @@ struct ClipboardPanelView: View {
                 })
             }
 
-            if let mwURL = LocalSuiteBridge.markWriteAppendURL(text: sendText, source: entry.sourceApp ?? "ClipStack") {
+            if entry.kind != .image,
+               let mwURL = LocalSuiteBridge.markWriteAppendURL(text: sendText, source: entry.sourceApp ?? "ClipStack") {
                 items.append(PaletteActionItem(
                     id: "suite-send-markwrite",
                     title: L10n.text("发送到墨写素材箱", en: "Send to MarkWrite Inbox"),

@@ -94,18 +94,46 @@ enum LocalSuiteBridge {
         return comps.url
     }
 
-    static func markWriteAppendURL(text: String, source: String?) -> URL? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
+    static func markWriteAppendURL(text: String?, imagePath: String? = nil, source: String?) -> URL? {
+        let trimmedText = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanText = (trimmedText?.isEmpty == false) ? trimmedText : nil
+        let trimmedImg = imagePath?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanImg = (trimmedImg?.isEmpty == false) ? trimmedImg : nil
+        guard cleanText != nil || cleanImg != nil else { return nil }
+
         var comps = URLComponents()
         comps.scheme = "markwrite"
         comps.host = "append"
-        var items = [URLQueryItem(name: "text", value: String(trimmed.prefix(4000)))]
+        var items: [URLQueryItem] = []
+        if let cleanImg {
+            items.append(URLQueryItem(name: "image", value: cleanImg))
+        }
+        if let cleanText {
+            items.append(URLQueryItem(name: "text", value: String(cleanText.prefix(4000))))
+        }
         if let source, !source.isEmpty {
             items.append(URLQueryItem(name: "source", value: source))
         }
         comps.queryItems = items
         return comps.url
+    }
+
+    static func stageImageForMarkWrite(entry: ClipboardEntry, storage: ClipboardStorage) -> URL? {
+        guard !entry.isLocked, !entry.burnAfterPaste, entry.kind == .image else { return nil }
+        if let fileName = entry.imageFileName {
+            let storedURL = storage.imagesDirectory.appendingPathComponent(fileName)
+            if FileManager.default.fileExists(atPath: storedURL.path) {
+                return storedURL
+            }
+        }
+        if let data = entry.imageData {
+            let tmpURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("clipstack-mw-\(entry.id.uuidString).png")
+            if (try? data.write(to: tmpURL, options: .atomic)) != nil {
+                return tmpURL
+            }
+        }
+        return nil
     }
 
     static func isSchemeInstalled(_ scheme: String) -> Bool {
