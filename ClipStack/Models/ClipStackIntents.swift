@@ -7,7 +7,7 @@ struct GetLatestClipboardIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
         let entries = ClipboardStorage.shared.loadEntries(migrateLegacyDefaults: false)
-        let latest = entries.first?.plainTextValue ?? ""
+        let latest = entries.first(where: { !$0.isLocked && !$0.burnAfterPaste })?.plainTextValue ?? ""
         return .result(value: latest)
     }
 }
@@ -30,6 +30,7 @@ struct SearchClipboardIntent: AppIntent {
             .split(whereSeparator: \.isWhitespace)
 
         let matches = entries.filter { entry in
+            guard !entry.isLocked, !entry.burnAfterPaste else { return false }
             guard !terms.isEmpty else { return true }
             let content = entry.searchableText
             return terms.allSatisfy { content.contains($0) }
@@ -62,9 +63,11 @@ struct SaveSnippetIntent: AppIntent {
             isFavorite: true,
             alias: alias?.trimmingCharacters(in: .whitespacesAndNewlines)
         )
+        let removedIDs = entries.filter { $0.duplicateKey == entry.duplicateKey }.map(\.id)
         entries.removeAll { $0.duplicateKey == entry.duplicateKey }
         entries.insert(entry, at: 0)
-        storage.saveEntries(entries)
+        storage.deleteEntryRows(ids: removedIDs, fallbackAll: { entries })
+        storage.upsertEntry(entry, fallbackAll: { entries })
         return .result(value: "已保存到 ClipStack")
     }
 }

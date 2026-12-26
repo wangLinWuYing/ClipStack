@@ -125,7 +125,7 @@ struct ClipboardPreview: View {
                 }
                 Spacer(minLength: 4)
 
-                if entry.kind == .text || entry.kind == .link {
+                if !entry.isLocked && (entry.kind == .text || entry.kind == .link) {
                     Button {
                         if editingText {
                             editingText = false
@@ -278,9 +278,11 @@ struct ClipboardPreview: View {
                     .help(entry.burnAfterPaste ? L10n.text("取消阅后即焚", en: "Disable Burn After Paste") : L10n.text("设为阅后即焚（粘贴一次后自动删除）", en: "Burn After Paste (delete after pasting once)"))
                 }
 
-                SharePickerButton(items: shareItems)
-                    .frame(width: 28, height: 28)
-                    .help(L10n.text("系统分享 / AirDrop", en: "Share / AirDrop"))
+                if !entry.isLocked && !entry.burnAfterPaste {
+                    SharePickerButton(items: shareItems)
+                        .frame(width: 28, height: 28)
+                        .help(L10n.text("系统分享 / AirDrop", en: "Share / AirDrop"))
+                }
 
                 Button(action: enqueueStack) {
                     Image(systemName: "square.stack.3d.up")
@@ -366,7 +368,7 @@ struct ClipboardPreview: View {
 
             HStack(spacing: 8) {
                 Label(entry.kind.title, systemImage: entry.kind.icon)
-                if entry.kind == .text || entry.kind == .link {
+                if !entry.isLocked && (entry.kind == .text || entry.kind == .link) {
                     Text("·")
                     Text(L10n.text("\(entry.text?.count ?? 0) 个字符", en: "\(entry.text?.count ?? 0) chars"))
                     if entry.hasRichFormat {
@@ -1232,53 +1234,69 @@ struct QuickMiniPreview: View {
             }
             Divider()
             Group {
-                switch entry.kind {
-                case .image:
-                    VStack(alignment: .leading, spacing: 8) {
-                        if let img = entry.image {
-                            Image(nsImage: img).resizable().scaledToFit()
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                                .frame(maxWidth: .infinity, maxHeight: 190)
+                if entry.isLocked {
+                    VStack(spacing: 10) {
+                        Image(systemName: "lock.shield.fill")
+                            .font(.system(size: 28))
+                            .foregroundStyle(.orange)
+                        Text(L10n.text("加密保险箱内容", en: "Encrypted Vault Entry"))
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(L10n.text("按回车粘贴时验证 Touch ID，或在管理窗口解锁查看。", en: "Authenticate with Touch ID on paste, or unlock in Library."))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(12)
+                } else {
+                    switch entry.kind {
+                    case .image:
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let img = entry.image {
+                                Image(nsImage: img).resizable().scaledToFit()
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .frame(maxWidth: .infinity, maxHeight: 190)
+                            }
+                            if let ocr = entry.ocrText, !ocr.isEmpty {
+                                ScrollView {
+                                    Text(verbatim: ocr).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
                         }
-                        if let ocr = entry.ocrText, !ocr.isEmpty {
-                            ScrollView {
-                                Text(verbatim: ocr).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    case .color:
+                        VStack(alignment: .leading, spacing: 10) {
+                            if let c = NSColor(hexString: entry.colorHex ?? "") {
+                                RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: c)).frame(height: 90)
+                            }
+                            ForEach(TextTransformer.colorFormats(for: entry.colorHex ?? "")) { f in
+                                Text("\(f.label): \(f.value)")
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .lineLimit(1)
+                            }
+                        }
+                    case .file:
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(entry.fileURLs, id: \.self) { url in
+                                    Text(url.lastPathComponent).font(.system(size: 12, weight: .medium))
+                                    Text(url.path).font(.system(size: 10.5)).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    case .text, .link:
+                        let text = entry.text ?? ""
+                        ScrollView {
+                            if TextTransformer.looksLikeCode(text) {
+                                Text(SyntaxHighlighter.highlightBlock(String(text.prefix(4000))))
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                Text(verbatim: String(text.prefix(4000)))
+                                    .font(.system(size: 12.5))
+                                    .lineSpacing(4)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                        }
-                    }
-                case .color:
-                    VStack(alignment: .leading, spacing: 10) {
-                        if let c = NSColor(hexString: entry.colorHex ?? "") {
-                            RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: c)).frame(height: 90)
-                        }
-                        ForEach(TextTransformer.colorFormats(for: entry.colorHex ?? "")) { f in
-                            Text("\(f.label): \(f.value)")
-                                .font(.system(size: 11.5, design: .monospaced))
-                                .lineLimit(1)
-                        }
-                    }
-                case .file:
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(entry.fileURLs, id: \.self) { url in
-                                Text(url.lastPathComponent).font(.system(size: 12, weight: .medium))
-                                Text(url.path).font(.system(size: 10.5)).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                case .text, .link:
-                    let text = entry.text ?? ""
-                    ScrollView {
-                        if TextTransformer.looksLikeCode(text) {
-                            Text(SyntaxHighlighter.highlightBlock(String(text.prefix(4000))))
-                                .font(.system(size: 11.5, design: .monospaced))
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            Text(verbatim: String(text.prefix(4000)))
-                                .font(.system(size: 12.5))
-                                .lineSpacing(4)
-                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }

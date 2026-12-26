@@ -1008,4 +1008,25 @@ final class ClipStackTests: XCTestCase {
             try png.write(to: dirURL.appendingPathComponent(fileName), options: .atomic)
         }
     }
+
+    @MainActor
+    func testTemplateDoesNotReExpandClipboardPlaceholdersAndFTSFallsBackOnSubstring() {
+        let expanded = TextTransformer.expandTemplate(
+            "id={{uuid}} clip={{clipboard}}",
+            clipboard: "literal {{uuid}} token",
+            uuidProvider: { "FIXED-UUID" }
+        )
+        XCTAssertEqual(expanded, "id=FIXED-UUID clip=literal {{uuid}} token")
+
+        // When history exceeds 400 items, mid-word substring queries (which FTS prefix tokens miss)
+        // must still match via in-memory fallback.
+        store.maxEntries = 500
+        for i in 0..<405 {
+            store.add(ClipboardEntry(kind: .text, text: "filler item number \(i)"))
+        }
+        store.add(ClipboardEntry(kind: .text, text: "supercalifragilistic_midtoken_xyz"))
+        let hits = store.results(search: "midtoken", kind: nil, favoritesOnly: false)
+        XCTAssertEqual(hits.count, 1)
+        XCTAssertTrue(hits[0].text?.contains("midtoken") == true)
+    }
 }

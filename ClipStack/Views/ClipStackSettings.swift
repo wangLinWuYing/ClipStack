@@ -722,6 +722,8 @@ private struct LocalSuiteStripView: View {
         let mineralColor: Color
     }
 
+    @State private var resolvedApps: [String: (url: URL, icon: NSImage)] = [:]
+
     private let members: [SuiteMember] = [
         .init(id: "clipstack", name: "ClipStack", fallbackSymbol: "doc.on.clipboard", mineralColor: Color(red: 0.114, green: 0.435, blue: 0.886)),
         .init(id: "calendartodo", name: "CalendarTodo", fallbackSymbol: "calendar", mineralColor: Color(red: 0.875, green: 0.420, blue: 0.153)),
@@ -733,18 +735,18 @@ private struct LocalSuiteStripView: View {
         HStack(spacing: 8) {
             ForEach(members) { m in
                 let isSelf = m.id == currentScheme
-                let appURL = URL(string: "\(m.id)://").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) }
-                let installed = isSelf || appURL != nil
+                let resolved = resolvedApps[m.id]
+                let installed = isSelf || resolved != nil
                 Button {
-                    if let url = appURL, !isSelf {
+                    if let url = resolved?.url, !isSelf {
                         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
                     } else if !installed, let portal = URL(string: "https://wanglinwuying.github.io/SuSuite/") {
                         NSWorkspace.shared.open(portal)
                     }
                 } label: {
                     VStack(spacing: 5) {
-                        if let appURL {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
+                        if let icon = resolved?.icon {
+                            Image(nsImage: icon)
                                 .resizable()
                                 .frame(width: 26, height: 26)
                         } else {
@@ -782,5 +784,16 @@ private struct LocalSuiteStripView: View {
             }
         }
         .padding(.vertical, 2)
+        .onAppear(perform: refreshResolvedApps)
+    }
+
+    private func refreshResolvedApps() {
+        var next: [String: (url: URL, icon: NSImage)] = [:]
+        for m in members {
+            if let url = URL(string: "\(m.id)://").flatMap({ NSWorkspace.shared.urlForApplication(toOpen: $0) }) {
+                next[m.id] = (url, NSWorkspace.shared.icon(forFile: url.path))
+            }
+        }
+        resolvedApps = next
     }
 }

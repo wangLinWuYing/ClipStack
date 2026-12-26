@@ -576,7 +576,12 @@ final class ClipboardStore: ObservableObject {
         let useFTS = entries.count > 400
             && !parsed.terms.isEmpty
             && parsed.terms.allSatisfy { $0.count >= 3 && $0.allSatisfy(\.isASCII) }
-        let ftsCandidateIDs: Set<UUID>? = useFTS ? storage.ftsSearchIDs(query: normalizedQuery) : nil
+        let ftsCandidateIDs: Set<UUID>? = {
+            guard useFTS, let ids = storage.ftsSearchIDs(query: normalizedQuery), !ids.isEmpty else {
+                return nil
+            }
+            return ids
+        }()
 
         let filtered = entries.filter { entry in
             guard (!favoritesOnly || entry.isFavorite),

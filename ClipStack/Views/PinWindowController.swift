@@ -194,7 +194,7 @@ private struct PinnedEntryView: View {
                     Button(action: onClose) {
                         Image(systemName: "xmark.circle.fill")
                     }
-                    .help(L10n.text("关闭贴图（Esc 或双击）", en: "Close Pin (Esc or Double-Click)"))
+                    .help(entry.kind == .image ? L10n.text("关闭贴图（Esc 或双击）", en: "Close Pin (Esc or Double-Click)") : L10n.text("关闭浮窗（Esc）", en: "Close Pin (Esc)"))
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 12))
@@ -211,7 +211,9 @@ private struct PinnedEntryView: View {
                 .allowsHitTesting(false)
         )
         .onHover { hovered = $0 }
-        .onTapGesture(count: 2) { onClose() }
+        .onTapGesture(count: 2) {
+            if entry.kind == .image { onClose() }
+        }
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(for: .seconds(1.2))

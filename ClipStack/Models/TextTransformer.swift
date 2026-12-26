@@ -211,12 +211,11 @@ enum TextTransformer {
             .replacingOccurrences(of: "{{date}}", with: dateStr)
             .replacingOccurrences(of: "{{time}}", with: timeStr)
             .replacingOccurrences(of: "{{datetime}}", with: dateTimeStr)
-            .replacingOccurrences(of: "{{clipboard}}", with: clipboard ?? "")
 
         while let range = output.range(of: "{{uuid}}") {
             output.replaceSubrange(range, with: uuidProvider())
         }
-        return output
+        return output.replacingOccurrences(of: "{{clipboard}}", with: clipboard ?? "")
     }
 
     private static func rgbToHSL(r: CGFloat, g: CGFloat, b: CGFloat) -> (CGFloat, CGFloat, CGFloat) {

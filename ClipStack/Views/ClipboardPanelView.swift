@@ -186,6 +186,13 @@ struct ClipboardPanelView: View {
             search = pending
             store.pendingSearchQuery = nil
         }
+        .onChange(of: store.entries.map(\.id)) { _, ids in
+            guard let pair = diffPair else { return }
+            let idSet = Set(ids)
+            if !idSet.contains(pair.0.id) || !idSet.contains(pair.1.id) {
+                diffPair = nil
+            }
+        }
         .task(id: copiedID) {
             guard copiedID != nil else { return }
             try? await Task.sleep(for: .seconds(1.5))
@@ -763,9 +770,10 @@ struct ClipboardPanelView: View {
                 multiSelectedIDs.insert(entry.id)
             }
             selectedID = entry.id
-        } else if flags.contains(.shift),
-                  let anchorID = selectedID,
-                  let anchorIdx = entries.firstIndex(where: { $0.id == anchorID }) {
+        } else if flags.contains(.shift) {
+            let anchorIdx = selectedID.flatMap { anchorID in
+                entries.firstIndex(where: { $0.id == anchorID })
+            } ?? 0
             let lower = min(anchorIdx, index)
             let upper = max(anchorIdx, index)
             for idx in lower...upper {
