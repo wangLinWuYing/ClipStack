@@ -67,6 +67,17 @@ enum URLCommand: Equatable {
 /// LocalSuite 生态跨应用调用工具（严格遵循隐私红线：保险箱与阅后即焚条目禁止外发）。
 enum LocalSuiteBridge {
     static let meetingStartingNotification = Notification.Name("com.wanglinwuying.suite.meeting.starting")
+    static let appearanceChangedNotification = Notification.Name("com.wanglinwuying.suite.appearance.changed")
+
+    static func postAppearanceChanged(mode: AppThemeMode) {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        DistributedNotificationCenter.default().postNotificationName(
+            appearanceChangedNotification,
+            object: nil,
+            userInfo: ["mode": mode.rawValue, "source": "ClipStack"],
+            deliverImmediately: true
+        )
+    }
 
     static func sendableText(for entry: ClipboardEntry) -> String? {
         guard !entry.isLocked, !entry.burnAfterPaste else { return nil }

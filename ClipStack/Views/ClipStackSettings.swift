@@ -421,8 +421,12 @@ struct ClipStackSettings: View {
                 }
             }
 
-            Section(L10n.text("LocalSuite 生态协同", en: "LocalSuite Continuity")) {
+            Section(L10n.text("素序 · SuSuite 生态协同", en: "SuSuite Continuity")) {
                 LocalSuiteStripView(currentScheme: "clipstack")
+                Toggle(isOn: $store.syncSuiteAppearance) {
+                    Text(L10n.text("同步素序外观模式", en: "Sync SuSuite Appearance"))
+                    Text(L10n.text("在任意素序应用中切换浅色 / 深色 / 跟随系统时自动保持一致。", en: "Keeps Light, Dark, and System appearance synced across all SuSuite apps."))
+                }
                 Toggle(isOn: $store.autoPauseOnMeeting) {
                     Text(L10n.text("会议期间自动隐身", en: "Auto-Incognito During Meetings"))
                     Text(L10n.text("CalendarTodo 会前提醒触发时暂停监听，避免共享屏幕暴露剪贴板。", en: "Pauses monitoring on CalendarTodo meeting alerts to protect screen sharing."))
@@ -704,7 +708,7 @@ private struct LocalSuiteStripView: View {
     private let members: [SuiteMember] = [
         .init(id: "clipstack", name: "ClipStack", fallbackSymbol: "doc.on.clipboard"),
         .init(id: "calendartodo", name: "CalendarTodo", fallbackSymbol: "calendar"),
-        .init(id: "markwrite", name: "墨写", fallbackSymbol: "doc.text"),
+        .init(id: "markwrite", name: "MarkWrite", fallbackSymbol: "doc.text"),
         .init(id: "activitylogger", name: "ActivityLogger", fallbackSymbol: "chart.bar.xaxis")
     ]
 

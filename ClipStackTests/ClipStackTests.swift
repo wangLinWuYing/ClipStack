@@ -868,5 +868,17 @@ final class ClipStackTests: XCTestCase {
         XCTAssertEqual(store.entries.first?.isFavorite, true)
         XCTAssertEqual(store.entries.first?.snippetGroup, "潮汐邮局")
         XCTAssertEqual(store.entries.first?.alias, "tide")
+
+        // 跨应用浅色/深色外观同步
+        store.syncSuiteAppearance = true
+        store.applyRemoteThemeMode("dark")
+        XCTAssertEqual(store.themeMode, .dark)
+        store.applyRemoteThemeMode("light")
+        XCTAssertEqual(store.themeMode, .light)
+        store.applyRemoteThemeMode("system")
+        XCTAssertEqual(store.themeMode, .system)
+        store.syncSuiteAppearance = false
+        store.applyRemoteThemeMode("dark")
+        XCTAssertEqual(store.themeMode, .system)
     }
 }

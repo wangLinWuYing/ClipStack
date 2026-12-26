@@ -162,6 +162,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         suiteObservers.append(obs)
+
+        let themeObs = DistributedNotificationCenter.default().addObserver(
+            forName: LocalSuiteBridge.appearanceChangedNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let source = note.userInfo?["source"] as? String
+            let rawMode = note.userInfo?["mode"] as? String
+            Task { @MainActor [weak self] in
+                guard let self, source != "ClipStack", let rawMode else { return }
+                self.store.applyRemoteThemeMode(rawMode)
+            }
+        }
+        suiteObservers.append(themeObs)
     }
 
     @objc private func statusClick() {

@@ -1020,7 +1020,7 @@ struct ClipboardPanelView: View {
         if !entry.isLocked && !entry.burnAfterPaste && entry.kind == .image {
             items.append(PaletteActionItem(
                 id: "suite-send-markwrite-image",
-                title: L10n.text("发送截图到墨写素材箱（含 OCR）", en: "Send Screenshot + OCR to MarkWrite"),
+                title: L10n.text("发送截图到 MarkWrite 素材箱（含 OCR）", en: "Send Screenshot + OCR to MarkWrite"),
                 subtitle: L10n.text("图片自动落盘至 assets/ 并附识别文字引文", en: "Copies image into assets/ with OCR quote"),
                 icon: "photo.badge.arrow.down",
                 keywords: "markwrite 墨写 image screenshot ocr inbox suite 截图 素材 写作"
@@ -1034,7 +1034,7 @@ struct ClipboardPanelView: View {
                     NSWorkspace.shared.open(mwURL)
                     HUDPanelController.shared.show(
                         icon: "photo.badge.arrow.down",
-                        title: L10n.text("已发送截图到墨写素材箱", en: "Sent Screenshot to MarkWrite"),
+                        title: L10n.text("已发送截图到 MarkWrite 素材箱", en: "Sent Screenshot to MarkWrite"),
                         subtitle: entry.ocrText?.isEmpty == false ? L10n.text("已附 OCR 识别文字", en: "Includes OCR text") : entry.preview,
                         tint: .indigo
                     )
@@ -1065,7 +1065,7 @@ struct ClipboardPanelView: View {
                let mwURL = LocalSuiteBridge.markWriteAppendURL(text: sendText, source: entry.sourceApp ?? "ClipStack") {
                 items.append(PaletteActionItem(
                     id: "suite-send-markwrite",
-                    title: L10n.text("发送到墨写素材箱", en: "Send to MarkWrite Inbox"),
+                    title: L10n.text("发送到 MarkWrite 素材箱", en: "Send to MarkWrite Inbox"),
                     subtitle: L10n.text("附来源与时间追加到素材收集.md", en: "Append with source & timestamp to MarkWrite"),
                     icon: "doc.text.fill",
                     keywords: "markwrite 墨写 write markdown note inbox suite 素材 写作"
@@ -1073,7 +1073,7 @@ struct ClipboardPanelView: View {
                     NSWorkspace.shared.open(mwURL)
                     HUDPanelController.shared.show(
                         icon: "doc.text.fill",
-                        title: L10n.text("已发送到墨写素材箱", en: "Sent to MarkWrite Inbox"),
+                        title: L10n.text("已发送到 MarkWrite 素材箱", en: "Sent to MarkWrite Inbox"),
                         subtitle: entry.preview,
                         tint: .indigo
                     )

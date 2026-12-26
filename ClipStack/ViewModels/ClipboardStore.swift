@@ -136,6 +136,9 @@ final class ClipboardStore: ObservableObject {
         didSet {
             defaults.set(themeMode.rawValue, forKey: Self.themeModeKey)
             themeMode.apply()
+            if !isApplyingRemoteAppearance && syncSuiteAppearance {
+                LocalSuiteBridge.postAppearanceChanged(mode: themeMode)
+            }
         }
     }
     @Published var accentPalette: AppAccentPalette {
@@ -197,6 +200,12 @@ final class ClipboardStore: ObservableObject {
             defaults.set(autoPauseOnMeeting, forKey: Self.autoPauseOnMeetingKey)
         }
     }
+    @Published var syncSuiteAppearance: Bool {
+        didSet {
+            defaults.set(syncSuiteAppearance, forKey: Self.syncSuiteAppearanceKey)
+        }
+    }
+    private var isApplyingRemoteAppearance = false
     @Published var pendingSearchQuery: String?
     @Published var ignoreSensitivePasteboard: Bool {
         didSet {
@@ -268,6 +277,7 @@ final class ClipboardStore: ObservableObject {
     private static let snippetTriggerPrefixKey = "clipstack.snippetTriggerPrefix.v1"
     private static let onboardingCompletedKey = "clipstack.onboardingCompleted.v2"
     private static let autoPauseOnMeetingKey = "clipstack.autoPauseOnMeeting.v1"
+    private static let syncSuiteAppearanceKey = "clipstack.syncSuiteAppearance.v1"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -367,6 +377,8 @@ final class ClipboardStore: ObservableObject {
         self.onboardingCompleted = defaults.bool(forKey: Self.onboardingCompletedKey)
         self.autoPauseOnMeeting = defaults.object(forKey: Self.autoPauseOnMeetingKey) != nil
             ? defaults.bool(forKey: Self.autoPauseOnMeetingKey) : true
+        self.syncSuiteAppearance = defaults.object(forKey: Self.syncSuiteAppearanceKey) != nil
+            ? defaults.bool(forKey: Self.syncSuiteAppearanceKey) : true
 
         if defaults.object(forKey: Self.ignoreSensitiveKey) != nil {
             self.ignoreSensitivePasteboard = defaults.bool(forKey: Self.ignoreSensitiveKey)
@@ -919,7 +931,15 @@ final class ClipboardStore: ObservableObject {
         }
     }
 
-    /// 供 LocalSuite（如墨写）通过 `clipstack://save-snippet` 收藏常用短语。
+    /// 供素序 SuSuite 外观广播同步浅色 / 深色 / 跟随系统模式。
+    func applyRemoteThemeMode(_ raw: String) {
+        guard syncSuiteAppearance, let mapped = AppThemeMode(rawValue: raw), mapped != themeMode else { return }
+        isApplyingRemoteAppearance = true
+        themeMode = mapped
+        isApplyingRemoteAppearance = false
+    }
+
+    /// 供 LocalSuite（如 MarkWrite）通过 `clipstack://save-snippet` 收藏常用短语。
     @discardableResult
     func saveExternalSnippet(text: String, alias: String? = nil, group: String? = nil) -> ClipboardEntry? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
