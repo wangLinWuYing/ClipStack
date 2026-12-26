@@ -30,7 +30,22 @@ enum SyntaxHighlighter {
     }
 
     static func highlightBlock(_ text: String) -> AttributedString {
+        guard text.utf8.count <= 40_000 else {
+            let prefix = String(text.prefix(40_000))
+            var head = highlightBlock(prefix)
+            head.append(AttributedString(text.dropFirst(prefix.count)))
+            return head
+        }
         let lines = text.components(separatedBy: .newlines)
+        guard lines.count <= 1_000 else {
+            var combined = AttributedString()
+            for idx in 0..<1_000 {
+                combined.append(highlightLine(lines[idx]))
+                combined.append(AttributedString("\n"))
+            }
+            combined.append(AttributedString(lines[1_000...].joined(separator: "\n")))
+            return combined
+        }
         var combined = AttributedString()
         for (idx, line) in lines.enumerated() {
             combined.append(highlightLine(line))

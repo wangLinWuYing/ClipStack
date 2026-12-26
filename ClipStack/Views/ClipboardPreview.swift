@@ -13,7 +13,7 @@ struct EntryIcon: View {
             } else if entry.kind == .color, let color = NSColor(hexString: entry.colorHex ?? "") {
                 Color(nsColor: color)
             } else if entry.kind == .file, let first = entry.fileURLs.first {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: first.path)).resizable().scaledToFit()
+                Image(nsImage: ClipboardStorage.shared.fileIcon(forPath: first.path)).resizable().scaledToFit()
             } else if entry.kind == .link {
                 let accent = Color(nsColor: entry.kind.accentColor)
                 RoundedRectangle(cornerRadius: 8).fill(accent.opacity(0.14))
@@ -279,7 +279,7 @@ struct ClipboardPreview: View {
                 }
 
                 if !entry.isLocked && !entry.burnAfterPaste {
-                    SharePickerButton(items: shareItems)
+                    SharePickerButton(itemsProvider: { shareItems })
                         .frame(width: 28, height: 28)
                         .help(L10n.text("系统分享 / AirDrop", en: "Share / AirDrop"))
                 }
@@ -590,7 +590,7 @@ struct ClipboardPreview: View {
                     VStack(alignment: .leading, spacing: 18) {
                         ForEach(entry.fileURLs, id: \.self) { url in
                             HStack(spacing: 14) {
-                                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                                Image(nsImage: ClipboardStorage.shared.fileIcon(forPath: url.path))
                                     .resizable().scaledToFit().frame(width: 46, height: 46)
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(url.lastPathComponent).font(.headline)
@@ -912,7 +912,7 @@ struct ClipboardPreview: View {
 
             ScrollView {
                 if renderMarkdown {
-                    VStack(alignment: .leading, spacing: 8) {
+                    LazyVStack(alignment: .leading, spacing: 8) {
                         ForEach(Array(text.components(separatedBy: .newlines).enumerated()), id: \.offset) { _, rawLine in
                             markdownLineView(rawLine)
                         }
@@ -968,7 +968,7 @@ struct ClipboardPreview: View {
         let lines = text.components(separatedBy: .newlines)
         let numbered = lines.count > 1 && lines.count <= 500
         return ScrollView([.vertical, .horizontal]) {
-            VStack(alignment: .leading, spacing: 3) {
+            LazyVStack(alignment: .leading, spacing: 3) {
                 if numbered {
                     let gutterWidth = CGFloat(max(2, String(lines.count).count) * 9 + 4)
                     ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
@@ -1078,9 +1078,9 @@ struct ClipboardPreview: View {
 }
 
 private struct SharePickerButton: NSViewRepresentable {
-    let items: [Any]
+    let itemsProvider: () -> [Any]
 
-    func makeCoordinator() -> Coordinator { Coordinator(items: items) }
+    func makeCoordinator() -> Coordinator { Coordinator(itemsProvider: itemsProvider) }
 
     func makeNSView(context: Context) -> NSButton {
         let button = NSButton(
@@ -1095,15 +1095,16 @@ private struct SharePickerButton: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSButton, context: Context) {
-        context.coordinator.items = items
+        context.coordinator.itemsProvider = itemsProvider
     }
 
     @MainActor
     final class Coordinator: NSObject {
-        var items: [Any]
-        init(items: [Any]) { self.items = items }
+        var itemsProvider: () -> [Any]
+        init(itemsProvider: @escaping () -> [Any]) { self.itemsProvider = itemsProvider }
 
         @objc func share(_ sender: NSButton) {
+            let items = itemsProvider()
             guard !items.isEmpty else { return }
             let picker = NSSharingServicePicker(items: items)
             picker.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
@@ -1173,7 +1174,7 @@ struct DiffPreviewView: View {
             Divider()
 
             ScrollView([.vertical, .horizontal]) {
-                VStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(diff.lines) { line in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(line.oldLineNumber.map(String.init) ?? "")
@@ -1252,7 +1253,7 @@ struct QuickMiniPreview: View {
                     switch entry.kind {
                     case .image:
                         VStack(alignment: .leading, spacing: 8) {
-                            if let img = entry.image {
+                            if let img = entry.resolveThumbnail(from: .shared, maxPixelSize: 560) ?? entry.image {
                                 Image(nsImage: img).resizable().scaledToFit()
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                                     .frame(maxWidth: .infinity, maxHeight: 190)

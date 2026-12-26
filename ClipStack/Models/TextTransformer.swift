@@ -83,6 +83,32 @@ enum TextTransformer {
         }
     }
 
+    private static let mdHeadingRegex = try! NSRegularExpression(pattern: #"(?m)^#{1,6}\s+\S"#)
+    private static let mdBoldRegex = try! NSRegularExpression(pattern: #"\*\*[^*\n]+\*\*"#)
+    private static let mdLinkRegex = try! NSRegularExpression(pattern: #"\[[^\]\n]+\]\(https?://[^\)\s]+\)"#)
+    private static let mdListRegex = try! NSRegularExpression(pattern: #"(?m)^[-*+]\s+\S"#)
+    private static let mdCodeRegex = try! NSRegularExpression(pattern: #"`[^`\n]+`"#)
+
+    private static let templateFormatterLock = NSLock()
+    private static let dateOnlyFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+    private static let timeOnlyFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+    private static let dateTimeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f
+    }()
+
     static func availableActions(for text: String) -> [TextTransformAction] {
         var actions: [TextTransformAction] = [
             .trimWhitespace,
@@ -90,14 +116,174 @@ enum TextTransformer {
             .uppercase,
             .lowercase
         ]
-        if formatJSON(text, pretty: true) != nil {
+        if isValidJSON(text) {
             actions.append(contentsOf: [.prettyJSON, .minifyJSON])
         }
         actions.append(contentsOf: [.urlEncode, .urlDecode, .base64Encode])
-        if apply(.base64Decode, to: text) != nil {
+        if canDecodeBase64(text) {
             actions.append(.base64Decode)
         }
         return actions
+    }
+
+    private static let jsonValidLock = NSLock()
+    private static var jsonValidCache: [String: Bool] = [:]
+
+    static func isValidJSON(_ text: String) -> Bool {
+        let utf8 = text.utf8
+        let len = utf8.count
+        guard len >= 2, len <= 262_144 else { return false }
+
+        jsonValidLock.lock()
+        if let hit = jsonValidCache[text] {
+            jsonValidLock.unlock()
+            return hit
+        }
+        jsonValidLock.unlock()
+
+        let valid: Bool = text.utf8.withContiguousStorageIfAvailable { buf -> Bool in
+            validateJSONBytes(buf)
+        } ?? Array(utf8).withUnsafeBufferPointer { buf -> Bool in
+            validateJSONBytes(buf)
+        }
+
+        jsonValidLock.lock()
+        if jsonValidCache.count > 16 {
+            jsonValidCache.removeAll(keepingCapacity: true)
+        }
+        jsonValidCache[text] = valid
+        jsonValidLock.unlock()
+        return valid
+    }
+
+    private static func validateJSONBytes(_ bytes: UnsafeBufferPointer<UInt8>) -> Bool {
+        guard let base = bytes.baseAddress else { return false }
+        var i = 0
+        let end = bytes.count
+        @inline(__always) func skipWS() {
+            while i < end {
+                let b = base[i]
+                if b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D { i += 1 } else { break }
+            }
+        }
+        func parseString() -> Bool {
+            guard i < end, base[i] == 0x22 else { return false }
+            i += 1
+            while i < end {
+                let b = base[i]
+                if b == 0x22 { i += 1; return true }
+                if b == 0x5C {
+                    i += 1
+                    guard i < end else { return false }
+                    let esc = base[i]
+                    if esc == 0x75 { // \uXXXX
+                        guard i + 4 < end else { return false }
+                        i += 5
+                    } else if esc == 0x22 || esc == 0x5C || esc == 0x2F || esc == 0x62 || esc == 0x66 || esc == 0x6E || esc == 0x72 || esc == 0x74 {
+                        i += 1
+                    } else {
+                        return false
+                    }
+                } else if b < 0x20 {
+                    return false
+                } else {
+                    i += 1
+                }
+            }
+            return false
+        }
+        func parseNumber() -> Bool {
+            if i < end && base[i] == 0x2D { i += 1 }
+            guard i < end else { return false }
+            if base[i] == 0x30 {
+                i += 1
+            } else if base[i] >= 0x31 && base[i] <= 0x39 {
+                i += 1
+                while i < end && base[i] >= 0x30 && base[i] <= 0x39 { i += 1 }
+            } else {
+                return false
+            }
+            if i < end && base[i] == 0x2E {
+                i += 1
+                guard i < end && base[i] >= 0x30 && base[i] <= 0x39 else { return false }
+                while i < end && base[i] >= 0x30 && base[i] <= 0x39 { i += 1 }
+            }
+            if i < end && (base[i] == 0x65 || base[i] == 0x45) {
+                i += 1
+                if i < end && (base[i] == 0x2B || base[i] == 0x2D) { i += 1 }
+                guard i < end && base[i] >= 0x30 && base[i] <= 0x39 else { return false }
+                while i < end && base[i] >= 0x30 && base[i] <= 0x39 { i += 1 }
+            }
+            return true
+        }
+        func parseValue(depth: Int) -> Bool {
+            guard depth < 64 else { return false }
+            skipWS()
+            guard i < end else { return false }
+            switch base[i] {
+            case 0x7B: // {
+                i += 1
+                skipWS()
+                if i < end && base[i] == 0x7D { i += 1; return true }
+                while true {
+                    skipWS()
+                    guard parseString() else { return false }
+                    skipWS()
+                    guard i < end && base[i] == 0x3A else { return false }
+                    i += 1
+                    guard parseValue(depth: depth + 1) else { return false }
+                    skipWS()
+                    guard i < end else { return false }
+                    if base[i] == 0x2C { i += 1; continue }
+                    if base[i] == 0x7D { i += 1; return true }
+                    return false
+                }
+            case 0x5B: // [
+                i += 1
+                skipWS()
+                if i < end && base[i] == 0x5D { i += 1; return true }
+                while true {
+                    guard parseValue(depth: depth + 1) else { return false }
+                    skipWS()
+                    guard i < end else { return false }
+                    if base[i] == 0x2C { i += 1; continue }
+                    if base[i] == 0x5D { i += 1; return true }
+                    return false
+                }
+            case 0x22: return parseString()
+            case 0x74: // true
+                guard i + 4 <= end, base[i + 1] == 0x72, base[i + 2] == 0x75, base[i + 3] == 0x65 else { return false }
+                i += 4; return true
+            case 0x66: // false
+                guard i + 5 <= end, base[i + 1] == 0x61, base[i + 2] == 0x6C, base[i + 3] == 0x73, base[i + 4] == 0x65 else { return false }
+                i += 5; return true
+            case 0x6E: // null
+                guard i + 4 <= end, base[i + 1] == 0x75, base[i + 2] == 0x6C, base[i + 3] == 0x6C else { return false }
+                i += 4; return true
+            case 0x2D, 0x30...0x39: return parseNumber()
+            default: return false
+            }
+        }
+        skipWS()
+        guard i < end, base[i] == 0x7B || base[i] == 0x5B else { return false }
+        guard parseValue(depth: 0) else { return false }
+        skipWS()
+        return i == end
+    }
+
+    private static func canDecodeBase64(_ text: String) -> Bool {
+        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let len = cleaned.utf8.count
+        guard len >= 4, len % 4 == 0, len <= 262_144 else { return false }
+        for b in cleaned.utf8 {
+            let valid = (b >= 0x41 && b <= 0x5A) // A-Z
+                || (b >= 0x61 && b <= 0x7A)      // a-z
+                || (b >= 0x30 && b <= 0x39)      // 0-9
+                || b == 0x2B || b == 0x2F || b == 0x3D // + / =
+            if !valid { return false }
+        }
+        guard let data = Data(base64Encoded: cleaned) else { return false }
+        return String(data: data, encoding: .utf8) != nil
     }
 
     static func formatJSON(_ text: String, pretty: Bool) -> String? {
@@ -130,25 +316,35 @@ enum TextTransformer {
 
     static func looksLikeCode(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.contains("\n") || trimmed.count >= 24 else { return false }
+        guard trimmed.count >= 24 || trimmed.contains("\n") else { return false }
+        if let first = trimmed.utf8.first, (first == 0x7B || first == 0x5B), isValidJSON(trimmed) {
+            return true
+        }
+        let sample = trimmed.utf8.count > 4096 ? String(trimmed.prefix(4096)) : trimmed
         let codeTokens = [
             "func ", "struct ", "class ", "import ", "let ", "var ", "return ",
             "const ", "function ", "=>", "def ", "SELECT ", "FROM ",
             "#!/", "```", "{", "};", "()", "->", "=="
         ]
-        let hits = codeTokens.reduce(0) { $0 + (trimmed.contains($1) ? 1 : 0) }
-        return hits >= 2 || formatJSON(trimmed, pretty: true) != nil
+        var hits = 0
+        for token in codeTokens where sample.contains(token) {
+            hits += 1
+            if hits >= 2 { return true }
+        }
+        return false
     }
 
     static func looksLikeMarkdown(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 12 else { return false }
+        let sample = trimmed.utf8.count > 16_384 ? String(trimmed.prefix(16_384)) : trimmed
+        let range = NSRange(location: 0, length: (sample as NSString).length)
         var score = 0
-        if trimmed.range(of: #"(?m)^#{1,6}\s+\S"#, options: .regularExpression) != nil { score += 2 }
-        if trimmed.range(of: #"\*\*[^*\n]+\*\*"#, options: .regularExpression) != nil { score += 1 }
-        if trimmed.range(of: #"\[[^\]\n]+\]\(https?://[^\)\s]+\)"#, options: .regularExpression) != nil { score += 2 }
-        if trimmed.range(of: #"(?m)^[-*+]\s+\S"#, options: .regularExpression) != nil { score += 1 }
-        if trimmed.range(of: #"`[^`\n]+`"#, options: .regularExpression) != nil { score += 1 }
+        if mdHeadingRegex.firstMatch(in: sample, options: [], range: range) != nil { score += 2 }
+        if score < 2, mdBoldRegex.firstMatch(in: sample, options: [], range: range) != nil { score += 1 }
+        if score < 2, mdLinkRegex.firstMatch(in: sample, options: [], range: range) != nil { score += 2 }
+        if score < 2, mdListRegex.firstMatch(in: sample, options: [], range: range) != nil { score += 1 }
+        if score < 2, mdCodeRegex.firstMatch(in: sample, options: [], range: range) != nil { score += 1 }
         return score >= 2
     }
 
@@ -195,17 +391,11 @@ enum TextTransformer {
     ) -> String {
         guard containsTemplatePlaceholders(text) else { return text }
 
-        let dateFormatter = DateFormatter()
-        dateFormatter.locale = Locale(identifier: "en_US_POSIX")
-
-        dateFormatter.dateFormat = "yyyy-MM-dd"
-        let dateStr = dateFormatter.string(from: now)
-
-        dateFormatter.dateFormat = "HH:mm:ss"
-        let timeStr = dateFormatter.string(from: now)
-
-        dateFormatter.dateFormat = "yyyy-MM-dd HH:mm"
-        let dateTimeStr = dateFormatter.string(from: now)
+        templateFormatterLock.lock()
+        let dateStr = dateOnlyFormatter.string(from: now)
+        let timeStr = timeOnlyFormatter.string(from: now)
+        let dateTimeStr = dateTimeFormatter.string(from: now)
+        templateFormatterLock.unlock()
 
         var output = text
             .replacingOccurrences(of: "{{date}}", with: dateStr)

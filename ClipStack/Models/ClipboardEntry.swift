@@ -86,7 +86,9 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
         }
         switch kind {
         case .text, .link:
-            let collapsed = (text ?? "").clipStackCollapsed
+            let raw = text ?? ""
+            let slice = raw.count > 512 ? String(raw.prefix(512)) : raw
+            let collapsed = slice.clipStackCollapsed
             return collapsed.isEmpty ? "空文本" : collapsed
         case .image:
             let desc = imageSizeDescription
@@ -236,25 +238,32 @@ struct ClipboardEntry: Identifiable, Codable, Equatable {
                 .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
                 .lowercased()
         }
-        return [
-            alias,
-            snippetGroup,
-            ocrText,
-            detectedBarcodes.joined(separator: " "),
-            kind.title,
-            kind.rawValue,
-            preview,
-            detailText,
-            text,
-            colorHex,
-            sourceApp,
-            fileURLs.map(\.lastPathComponent).joined(separator: " "),
-            fileURLs.map(\.path).joined(separator: " ")
-        ]
-        .compactMap { $0 }
-        .joined(separator: " ")
-        .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
-        .lowercased()
+        var parts: [String] = []
+        parts.reserveCapacity(10)
+        if let alias, !alias.isEmpty { parts.append(alias) }
+        if let snippetGroup, !snippetGroup.isEmpty { parts.append(snippetGroup) }
+        if let ocrText, !ocrText.isEmpty { parts.append(ocrText) }
+        if !detectedBarcodes.isEmpty { parts.append(detectedBarcodes.joined(separator: " ")) }
+        parts.append(kind.title)
+        parts.append(kind.rawValue)
+        if let sourceApp, !sourceApp.isEmpty { parts.append(sourceApp) }
+        switch kind {
+        case .text, .link:
+            if let text, !text.isEmpty { parts.append(text) }
+        case .image:
+            parts.append(preview)
+        case .color:
+            if let colorHex, !colorHex.isEmpty { parts.append(colorHex) }
+            if let text, !text.isEmpty, text != colorHex { parts.append(text) }
+        case .file:
+            if !fileURLs.isEmpty {
+                parts.append(fileURLs.map(\.path).joined(separator: " "))
+            }
+        }
+        return parts
+            .joined(separator: " ")
+            .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+            .lowercased()
     }
 
     private var imageSizeDescription: String {

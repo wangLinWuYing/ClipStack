@@ -1,7 +1,7 @@
 import Foundation
 
 enum ClipboardRules {
-    private static let secretPatterns: [(name: String, pattern: String)] = [
+    private static let compiledSecretPatterns: [(name: String, regex: NSRegularExpression)] = [
         ("Private Key", #"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"#),
         ("API Key (sk-)", #"\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{20,}\b"#),
         ("GitHub Token", #"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b"#),
@@ -9,7 +9,31 @@ enum ClipboardRules {
         ("AWS Access Key", #"\bAKIA[0-9A-Z]{16}\b"#),
         ("Slack Token", #"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"#),
         ("Google API Key", #"\bAIza[0-9A-Za-z_-]{35}\b"#)
-    ]
+    ].compactMap { item in
+        guard let regex = try? NSRegularExpression(pattern: item.1) else { return nil }
+        return (item.0, regex)
+    }
+
+    private static let customRegexLock = NSLock()
+    private static var customRegexCache: [String: NSRegularExpression?] = [:]
+
+    private static func compiledCustomRegex(for pattern: String) -> NSRegularExpression? {
+        customRegexLock.lock()
+        if let cached = customRegexCache[pattern] {
+            customRegexLock.unlock()
+            return cached
+        }
+        customRegexLock.unlock()
+
+        let compiled = try? NSRegularExpression(pattern: pattern)
+        customRegexLock.lock()
+        if customRegexCache.count > 128 {
+            customRegexCache.removeAll(keepingCapacity: true)
+        }
+        customRegexCache[pattern] = compiled
+        customRegexLock.unlock()
+        return compiled
+    }
 
     private static let trackingQueryKeys: Set<String> = [
         "fbclid", "gclid", "dclid", "msclkid",
@@ -21,16 +45,17 @@ enum ClipboardRules {
 
     /// Returns the matched secret rule name if the text appears to contain a sensitive credential.
     static func detectSecret(in text: String, customPatterns: [String] = []) -> String? {
-        for rule in secretPatterns {
-            if text.range(of: rule.pattern, options: .regularExpression) != nil {
+        let range = NSRange(location: 0, length: (text as NSString).length)
+        for rule in compiledSecretPatterns {
+            if rule.regex.firstMatch(in: text, options: [], range: range) != nil {
                 return rule.name
             }
         }
         for pattern in customPatterns {
             let trimmed = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { continue }
-            if (try? NSRegularExpression(pattern: trimmed)) != nil,
-               text.range(of: trimmed, options: .regularExpression) != nil {
+            guard !trimmed.isEmpty,
+                  let regex = compiledCustomRegex(for: trimmed) else { continue }
+            if regex.firstMatch(in: text, options: [], range: range) != nil {
                 return L10n.text("自定义规则", en: "Custom Rule")
             }
         }
@@ -40,7 +65,7 @@ enum ClipboardRules {
     static func isValidRegex(_ pattern: String) -> Bool {
         let trimmed = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        return (try? NSRegularExpression(pattern: trimmed)) != nil
+        return compiledCustomRegex(for: trimmed) != nil
     }
 
     /// Removes common analytics/tracking query parameters (utm_*, fbclid, spm, etc.) from a URL string.

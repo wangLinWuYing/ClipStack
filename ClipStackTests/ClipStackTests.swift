@@ -1029,4 +1029,79 @@ final class ClipStackTests: XCTestCase {
         XCTAssertEqual(hits.count, 1)
         XCTAssertTrue(hits[0].text?.contains("midtoken") == true)
     }
+
+    @MainActor
+    func testPerformanceBenchmarks() throws {
+        guard ProcessInfo.processInfo.environment["PERF_BENCH"] == "1" else {
+            throw XCTSkip("设置 PERF_BENCH=1 运行性能基准测试")
+        }
+        let benchDir = FileManager.default.temporaryDirectory.appendingPathComponent("clipstack-bench-\(UUID().uuidString)")
+        let benchStorage = ClipboardStorage(directory: benchDir)
+        let suiteName = "clipstack.bench.\(UUID().uuidString)"
+        let benchDefaults = UserDefaults(suiteName: suiteName)!
+        defer {
+            benchStorage.close()
+            benchDefaults.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: benchDir)
+        }
+        let benchStore = ClipboardStore(storage: benchStorage, defaults: benchDefaults, migrateLegacy: false)
+        benchStore.maxEntries = 1200
+
+        // Populate 600 entries (1 KB each)
+        let filler = String(repeating: "Swift macOS native clipboard manager performance benchmark text. ", count: 16)
+        let tInsert0 = CFAbsoluteTimeGetCurrent()
+        for i in 0..<200 {
+            benchStore.add(ClipboardEntry(
+                kind: .text,
+                text: "item-\(i) \(filler) uniqueToken\(i)",
+                sourceApp: i % 2 == 0 ? "Xcode" : "Safari",
+                alias: i % 20 == 0 ? "al\(i)" : nil
+            ))
+        }
+        let dbUpsert200Ms = (CFAbsoluteTimeGetCurrent() - tInsert0) * 1000
+
+        // Search 50 times (simulating typing + arrow navigation in SwiftUI body)
+        let tSearch0 = CFAbsoluteTimeGetCurrent()
+        var totalHits = 0
+        for _ in 0..<50 {
+            totalHits += benchStore.results(search: "uniqueToken12", kind: nil, favoritesOnly: false).count
+        }
+        let search50Ms = (CFAbsoluteTimeGetCurrent() - tSearch0) * 1000
+        XCTAssertGreaterThan(totalHits, 0)
+
+        // groupedByTime 50 times
+        let snapshotEntries = benchStore.results(search: "", kind: nil, favoritesOnly: false)
+        let tGroup0 = CFAbsoluteTimeGetCurrent()
+        var groupCount = 0
+        for _ in 0..<50 {
+            groupCount += ClipboardStore.groupedByTime(snapshotEntries).count
+        }
+        let group50Ms = (CFAbsoluteTimeGetCurrent() - tGroup0) * 1000
+        XCTAssertGreaterThan(groupCount, 0)
+
+        // Secret detection 500 times
+        let tSecret0 = CFAbsoluteTimeGetCurrent()
+        var secretHits = 0
+        for _ in 0..<500 {
+            if ClipboardRules.detectSecret(in: filler, customPatterns: ["CORP_TOKEN_[A-Z0-9]{12}"]) != nil {
+                secretHits += 1
+            }
+        }
+        let secret500Ms = (CFAbsoluteTimeGetCurrent() - tSecret0) * 1000
+        XCTAssertEqual(secretHits, 0)
+
+        // Large JSON looksLikeCode + availableActions 50 times
+        let bigJSON = "{" + (0..<200).map { "\"key_\($0)\": \"value_\($0)\"" }.joined(separator: ",") + "}"
+        let tJSON0 = CFAbsoluteTimeGetCurrent()
+        var jsonCount = 0
+        for _ in 0..<50 {
+            if TextTransformer.looksLikeCode(bigJSON) { jsonCount += 1 }
+            jsonCount += TextTransformer.availableActions(for: bigJSON).count
+        }
+        let json50Ms = (CFAbsoluteTimeGetCurrent() - tJSON0) * 1000
+        XCTAssertGreaterThan(jsonCount, 0)
+
+        print(String(format: "PERF_CS | upsert200=%.2fms | search50=%.2fms | group50=%.2fms | secret500=%.2fms | json50=%.2fms",
+                     dbUpsert200Ms, search50Ms, group50Ms, secret500Ms, json50Ms))
+    }
 }

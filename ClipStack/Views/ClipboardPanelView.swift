@@ -186,10 +186,11 @@ struct ClipboardPanelView: View {
             search = pending
             store.pendingSearchQuery = nil
         }
-        .onChange(of: store.entries.map(\.id)) { _, ids in
+        .onChange(of: store.entriesRevision) { _, _ in
             guard let pair = diffPair else { return }
-            let idSet = Set(ids)
-            if !idSet.contains(pair.0.id) || !idSet.contains(pair.1.id) {
+            let has0 = store.entries.contains { $0.id == pair.0.id }
+            let has1 = store.entries.contains { $0.id == pair.1.id }
+            if !has0 || !has1 {
                 diffPair = nil
             }
         }

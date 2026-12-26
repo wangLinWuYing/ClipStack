@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import Foundation
 import ImageIO
+import UniformTypeIdentifiers
 
 /// Manages on-disk persistence for ClipStack in Application Support,
 /// storing metadata in JSON and images as separate PNG files with an in-memory cache.
@@ -17,6 +18,7 @@ final class ClipboardStorage {
     private let legacyDefaultsKey = "clipstack.history.v1"
     private let imageCache = NSCache<NSString, NSImage>()
     private let thumbnailCache = NSCache<NSString, NSImage>()
+    private let fileIconCache = NSCache<NSString, NSImage>()
     private let fileManager = FileManager.default
 
     init(directory: URL? = nil) {
@@ -33,9 +35,22 @@ final class ClipboardStorage {
         self.databaseURL = baseDirectory.appendingPathComponent("clipstack.sqlite")
         try? FileManager.default.createDirectory(at: baseDirectory, withIntermediateDirectories: true)
         self.database = ClipboardDatabase(url: databaseURL)
-        imageCache.countLimit = 60
+        imageCache.countLimit = 40
+        imageCache.totalCostLimit = 64 * 1024 * 1024
         thumbnailCache.countLimit = 240
+        thumbnailCache.totalCostLimit = 16 * 1024 * 1024
+        fileIconCache.countLimit = 256
         ensureDirectories()
+    }
+
+    func fileIcon(forPath path: String) -> NSImage {
+        let key = path as NSString
+        if let cached = fileIconCache.object(forKey: key) {
+            return cached
+        }
+        let icon = NSWorkspace.shared.icon(forFile: path)
+        fileIconCache.setObject(icon, forKey: key)
+        return icon
     }
 
     private func ensureDirectories() {
@@ -90,10 +105,19 @@ final class ClipboardStorage {
         }
     }
 
-    func upsertEntry(_ entry: ClipboardEntry, fallbackAll: () -> [ClipboardEntry]) {
+    func upsertEntry(_ entry: ClipboardEntry, searchableText: String? = nil, fallbackAll: () -> [ClipboardEntry]) {
         ensureDirectories()
         if database.isOpen {
-            database.upsert(entry)
+            database.upsert(entry, searchableText: searchableText)
+        } else {
+            saveEntries(fallbackAll())
+        }
+    }
+
+    func commit(upsert entry: ClipboardEntry?, searchableText: String? = nil, deleteIDs: [UUID], fallbackAll: () -> [ClipboardEntry]) {
+        ensureDirectories()
+        if database.isOpen {
+            database.commit(upsert: entry, searchableText: searchableText, deleteIDs: deleteIDs)
         } else {
             saveEntries(fallbackAll())
         }
@@ -120,7 +144,7 @@ final class ClipboardStorage {
         do {
             try data.write(to: url, options: [.atomic])
             if let image = NSImage(data: data) {
-                imageCache.setObject(image, forKey: fileName as NSString)
+                imageCache.setObject(image, forKey: fileName as NSString, cost: Self.pixelCost(image))
             }
             return fileName
         } catch {
@@ -128,41 +152,65 @@ final class ClipboardStorage {
         }
     }
 
-    /// Downscales oversized screenshots and optionally compresses large PNGs to high-quality JPEG to protect disk space.
+    private static func pixelCost(_ image: NSImage) -> Int {
+        max(1, Int(image.size.width * image.size.height) * 4)
+    }
+
+    private static func encodeCGImage(_ cgImage: CGImage, as type: UTType, quality: Double? = nil) -> Data? {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else {
+            return nil
+        }
+        var props: [CFString: Any] = [:]
+        if let quality {
+            props[kCGImageDestinationLossyCompressionQuality] = quality
+        }
+        CGImageDestinationAddImage(dest, cgImage, props.isEmpty ? nil : props as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return data as Data
+    }
+
+    /// Downscales oversized screenshots and optionally compresses large PNGs to high-quality JPEG via ImageIO without TIFF intermediates.
     static func optimizeImageData(
         _ pngData: Data,
         maxDimension: Int,
         compressLarge: Bool,
         jpegThresholdBytes: Int = 1_500_000
     ) -> (data: Data, fileExtension: String, width: Int, height: Int) {
-        var workingImage = NSImage(data: pngData)
-        var width = Int(workingImage?.size.width ?? 0)
-        var height = Int(workingImage?.size.height ?? 0)
+        guard let source = CGImageSourceCreateWithData(pngData as CFData, nil) else {
+            let fallback = NSImage(data: pngData)
+            return (pngData, "png", Int(fallback?.size.width ?? 0), Int(fallback?.size.height ?? 0))
+        }
+        let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        var width = props?[kCGImagePropertyPixelWidth] as? Int ?? 0
+        var height = props?[kCGImagePropertyPixelHeight] as? Int ?? 0
 
-        if maxDimension > 0, max(width, height) > maxDimension,
-           let resized = downsampleThumbnail(from: pngData, maxPixelSize: maxDimension) {
-            workingImage = resized
-            width = Int(resized.size.width)
-            height = Int(resized.size.height)
-            if let tiff = resized.tiffRepresentation,
-               let bitmap = NSBitmapImageRep(data: tiff) {
-                if compressLarge, let jpg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.85]), jpg.count < pngData.count {
+        if maxDimension > 0, max(width, height) > maxDimension {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxDimension
+            ]
+            if let cgResized = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                width = cgResized.width
+                height = cgResized.height
+                if compressLarge,
+                   let jpg = encodeCGImage(cgResized, as: .jpeg, quality: 0.85),
+                   jpg.count < pngData.count {
                     return (jpg, "jpg", width, height)
                 }
-                if let resizedPNG = bitmap.representation(using: .png, properties: [:]) {
+                if let resizedPNG = encodeCGImage(cgResized, as: .png) {
                     return (resizedPNG, "png", width, height)
                 }
             }
         }
 
-        // Even if dimensions are within limit, compress large images (> jpegThresholdBytes) to JPEG when enabled.
         if compressLarge, pngData.count >= jpegThresholdBytes,
-           let img = workingImage,
-           let tiff = img.tiffRepresentation,
-           let bitmap = NSBitmapImageRep(data: tiff),
-           let jpg = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.85]),
+           let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil),
+           let jpg = encodeCGImage(cgImage, as: .jpeg, quality: 0.85),
            jpg.count < pngData.count {
-            return (jpg, "jpg", width, height)
+            return (jpg, "jpg", cgImage.width, cgImage.height)
         }
 
         return (pngData, "png", width, height)
@@ -180,7 +228,7 @@ final class ClipboardStorage {
         guard let data = try? Data(contentsOf: url), let image = NSImage(data: data) else {
             return nil
         }
-        imageCache.setObject(image, forKey: fileName as NSString)
+        imageCache.setObject(image, forKey: fileName as NSString, cost: Self.pixelCost(image))
         return image
     }
 
@@ -198,7 +246,7 @@ final class ClipboardStorage {
               let thumb = Self.downsample(source: source, maxPixelSize: maxPixelSize) else {
             return loadImage(fileName: fileName)
         }
-        thumbnailCache.setObject(thumb, forKey: cacheKey)
+        thumbnailCache.setObject(thumb, forKey: cacheKey, cost: Self.pixelCost(thumb))
         return thumb
     }
 

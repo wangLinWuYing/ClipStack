@@ -20,13 +20,27 @@ struct JWTInspection: Equatable {
 
 enum SmartContentInspector {
     private static let ciContext = CIContext()
+    private static let formatterLock = NSLock()
+    private static let localDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss (z)"
+        return f
+    }()
+    private static let utcISOFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
 
     // MARK: - Unix Timestamp
 
     static func inspectTimestamp(_ text: String, timeZone: TimeZone = .current) -> TimestampInspection? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.allSatisfy(\.isASCII), trimmed.allSatisfy(\.isNumber) else { return nil }
-        guard trimmed.count == 10 || trimmed.count == 13, let raw = Double(trimmed) else { return nil }
+        guard trimmed.count == 10 || trimmed.count == 13,
+              trimmed.utf8.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }),
+              let raw = Double(trimmed) else { return nil }
 
         let isMillis = trimmed.count == 13
         let seconds = isMillis ? raw / 1000.0 : raw
@@ -34,21 +48,18 @@ enum SmartContentInspector {
         guard seconds >= 631_152_000, seconds <= 4_102_444_800 else { return nil }
 
         let date = Date(timeIntervalSince1970: seconds)
-        let localFormatter = DateFormatter()
-        localFormatter.locale = Locale(identifier: "en_US_POSIX")
-        localFormatter.timeZone = timeZone
-        localFormatter.dateFormat = "yyyy-MM-dd HH:mm:ss (z)"
-
-        let isoFormatter = ISO8601DateFormatter()
-        isoFormatter.timeZone = TimeZone(secondsFromGMT: 0)
-        isoFormatter.formatOptions = [.withInternetDateTime]
+        formatterLock.lock()
+        localDateFormatter.timeZone = timeZone
+        let localStr = localDateFormatter.string(from: date)
+        let isoStr = utcISOFormatter.string(from: date)
+        formatterLock.unlock()
 
         return TimestampInspection(
             rawValue: trimmed,
             isMilliseconds: isMillis,
             date: date,
-            localFormatted: localFormatter.string(from: date),
-            iso8601UTC: isoFormatter.string(from: date)
+            localFormatted: localStr,
+            iso8601UTC: isoStr
         )
     }
 

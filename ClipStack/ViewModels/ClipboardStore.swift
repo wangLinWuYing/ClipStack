@@ -53,7 +53,32 @@ enum HistoryTimeGroup: String, CaseIterable, Identifiable {
 
 @MainActor
 final class ClipboardStore: ObservableObject {
-    @Published private(set) var entries: [ClipboardEntry] = []
+    @Published private(set) var entries: [ClipboardEntry] = [] {
+        didSet {
+            entriesRevision &+= 1
+            cachedResultsKey = nil
+            cachedResults = []
+            cachedSourceApps = nil
+            cachedSnippetGroups = nil
+        }
+    }
+    private(set) var entriesRevision: Int = 0
+    private struct ResultsCacheKey: Equatable {
+        let revision: Int
+        let search: String
+        let kind: ClipboardEntryKind?
+        let favoritesOnly: Bool
+        let sourceApp: String?
+        let group: String?
+    }
+    private var cachedResultsKey: ResultsCacheKey?
+    private var cachedResults: [ClipboardEntry] = []
+    private var searchIndex: [UUID: (foldedText: String, foldedAlias: String)] = [:]
+    private var cachedSourceApps: [String]?
+    private var cachedSnippetGroups: [String]?
+    private var normalizedExcludedApps: Set<String> = []
+    private var widgetSnapshotTask: Task<Void, Never>?
+    private static let widgetWriteQueue = DispatchQueue(label: "com.clipstack.widget-snapshot", qos: .utility)
     @Published private(set) var pasteStack: [ClipboardEntry] = []
     @Published private(set) var ocrInProgressIDs: Set<UUID> = []
     @Published private(set) var unlockedVaultTexts: [UUID: String] = [:]
@@ -220,6 +245,7 @@ final class ClipboardStore: ObservableObject {
     @Published var excludedApps: [String] {
         didSet {
             defaults.set(excludedApps, forKey: Self.excludedAppsKey)
+            normalizedExcludedApps = Self.normalizeExcludedApps(excludedApps)
         }
     }
     @Published var enableImageOCR: Bool {
@@ -393,11 +419,9 @@ final class ClipboardStore: ObservableObject {
             self.ignoreSensitivePasteboard = true
         }
 
-        if let savedExcluded = defaults.stringArray(forKey: Self.excludedAppsKey) {
-            self.excludedApps = savedExcluded
-        } else {
-            self.excludedApps = Self.defaultExcludedApps
-        }
+        let initialExcluded = defaults.stringArray(forKey: Self.excludedAppsKey) ?? Self.defaultExcludedApps
+        self.excludedApps = initialExcluded
+        self.normalizedExcludedApps = Self.normalizeExcludedApps(initialExcluded)
 
         if defaults.object(forKey: Self.enableImageOCRKey) != nil {
             self.enableImageOCR = defaults.bool(forKey: Self.enableImageOCRKey)
@@ -470,6 +494,7 @@ final class ClipboardStore: ObservableObject {
     }
 
     func publishWidgetSnapshot() {
+        widgetSnapshotTask?.cancel()
         let widgetItems = entries
             .filter { !$0.isLocked && !$0.burnAfterPaste }
             .prefix(8)
@@ -485,12 +510,37 @@ final class ClipboardStore: ObservableObject {
                     createdAt: entry.createdAt
                 )
             }
-        let snapshot = WidgetSnapshot(updatedAt: Date(), totalCount: entries.count, items: widgetItems)
+        let total = entries.count
         let url = storage.baseDirectory.appendingPathComponent("widget-snapshot.json")
-        snapshot.save(to: url)
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
-            WidgetCenter.shared.reloadAllTimelines()
+        let isXCTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        widgetSnapshotTask = Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled else { return }
+            Self.widgetWriteQueue.async {
+                let snapshot = WidgetSnapshot(updatedAt: Date(), totalCount: total, items: widgetItems)
+                snapshot.save(to: url)
+                if !isXCTest {
+                    WidgetCenter.shared.reloadAllTimelines()
+                }
+            }
         }
+    }
+
+    private func indexedSearch(for entry: ClipboardEntry) -> (foldedText: String, foldedAlias: String) {
+        if let cached = searchIndex[entry.id] {
+            return cached
+        }
+        let foldedText = entry.searchableText
+        let foldedAlias = entry.alias?
+            .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current)
+            .lowercased() ?? ""
+        let pair = (foldedText, foldedAlias)
+        searchIndex[entry.id] = pair
+        return pair
+    }
+
+    private static func normalizeExcludedApps(_ apps: [String]) -> Set<String> {
+        Set(apps.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
     }
 
     @discardableResult
@@ -503,7 +553,10 @@ final class ClipboardStore: ObservableObject {
         let expiredSet = Set(expiredIDs)
         entries.removeAll { expiredSet.contains($0.id) }
         expired.forEach { storage.deleteAssociatedFiles(for: $0) }
-        expiredIDs.forEach { unlockedVaultTexts.removeValue(forKey: $0) }
+        expiredIDs.forEach {
+            unlockedVaultTexts.removeValue(forKey: $0)
+            searchIndex.removeValue(forKey: $0)
+        }
         pasteStack.removeAll { expiredSet.contains($0.id) }
         storage.deleteEntryRows(ids: expiredIDs, fallbackAll: { self.entries })
         publishWidgetSnapshot()
@@ -540,6 +593,7 @@ final class ClipboardStore: ObservableObject {
         if addedCount > 0 {
             entries.sort { $0.createdAt > $1.createdAt }
             enforceMaxEntries()
+            searchIndex.removeAll(keepingCapacity: true)
             save()
         }
         return addedCount
@@ -556,6 +610,7 @@ final class ClipboardStore: ObservableObject {
                 directory: snippetSyncDirectoryURL
             )
             entries = result.merged
+            searchIndex.removeAll(keepingCapacity: true)
             save()
             lastSnippetSyncAt = Date()
             snippetSyncStatus = "已同步 \(result.syncedCount) 条收藏/短语"
@@ -571,6 +626,18 @@ final class ClipboardStore: ObservableObject {
         sourceApp: String? = nil,
         group: String? = nil
     ) -> [ClipboardEntry] {
+        let cacheKey = ResultsCacheKey(
+            revision: entriesRevision,
+            search: search,
+            kind: kind,
+            favoritesOnly: favoritesOnly,
+            sourceApp: sourceApp,
+            group: group
+        )
+        if cachedResultsKey == cacheKey {
+            return cachedResults
+        }
+
         let parsed = SearchQueryParser.parse(search)
         let normalizedQuery = parsed.rawKeywords
         let useFTS = entries.count > 400
@@ -583,24 +650,44 @@ final class ClipboardStore: ObservableObject {
             return ids
         }()
 
-        let filtered = entries.filter { entry in
+        let needsText = !parsed.terms.isEmpty
+        var filtered: [ClipboardEntry] = []
+        filtered.reserveCapacity(entries.count)
+        for entry in entries {
             guard (!favoritesOnly || entry.isFavorite),
                   kind == nil || kind == entry.kind,
                   sourceApp == nil || entry.sourceApp == sourceApp,
-                  group == nil || entry.snippetGroup == group else { return false }
+                  group == nil || entry.snippetGroup == group else { continue }
             if let ftsCandidateIDs, !ftsCandidateIDs.contains(entry.id) {
-                return false
+                continue
             }
-            return parsed.matches(entry)
+            if needsText {
+                let idx = indexedSearch(for: entry)
+                if parsed.matches(entry, precomputedSearchableText: idx.foldedText) {
+                    filtered.append(entry)
+                }
+            } else if parsed.matches(entry, precomputedSearchableText: nil) {
+                filtered.append(entry)
+            }
         }
-        guard !normalizedQuery.isEmpty else { return filtered }
-        return filtered.sorted { lhs, rhs in
-            let lhsAlias = lhs.alias?.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current).lowercased() ?? ""
-            let rhsAlias = rhs.alias?.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: .current).lowercased() ?? ""
-            let lhsRank = lhsAlias == normalizedQuery ? 2 : (lhsAlias.hasPrefix(normalizedQuery) ? 1 : 0)
-            let rhsRank = rhsAlias == normalizedQuery ? 2 : (rhsAlias.hasPrefix(normalizedQuery) ? 1 : 0)
-            return lhsRank > rhsRank
+
+        let finalResults: [ClipboardEntry]
+        if normalizedQuery.isEmpty {
+            finalResults = filtered
+        } else {
+            let ranks: [UUID: Int] = Dictionary(uniqueKeysWithValues: filtered.map { entry in
+                let alias = indexedSearch(for: entry).foldedAlias
+                let rank = alias == normalizedQuery ? 2 : (alias.hasPrefix(normalizedQuery) ? 1 : 0)
+                return (entry.id, rank)
+            })
+            finalResults = filtered.sorted { lhs, rhs in
+                (ranks[lhs.id] ?? 0) > (ranks[rhs.id] ?? 0)
+            }
         }
+
+        cachedResultsKey = cacheKey
+        cachedResults = finalResults
+        return finalResults
     }
 
     // MARK: - Vault Encryption, Burn-After-Paste & Custom Scripts
@@ -630,6 +717,7 @@ final class ClipboardStore: ObservableObject {
         entries[index].encryptedPayload = cipher
         entries[index].isFavorite = true
         unlockedVaultTexts.removeValue(forKey: entry.id)
+        searchIndex.removeValue(forKey: entry.id)
         storage.upsertEntry(entries[index], fallbackAll: { self.entries })
         publishWidgetSnapshot()
         return true
@@ -682,6 +770,7 @@ final class ClipboardStore: ObservableObject {
             entries[index].isLocked = false
             entries[index].encryptedPayload = nil
             unlockedVaultTexts.removeValue(forKey: entry.id)
+            searchIndex.removeValue(forKey: entry.id)
             storage.upsertEntry(entries[index], fallbackAll: { self.entries })
             publishWidgetSnapshot()
             return .success(())
@@ -707,17 +796,20 @@ final class ClipboardStore: ObservableObject {
     }
 
     func availableSnippetGroups() -> [String] {
+        if let cachedSnippetGroups { return cachedSnippetGroups }
         var counts: [String: Int] = [:]
         for entry in entries {
             if let group = entry.snippetGroup?.trimmingCharacters(in: .whitespacesAndNewlines), !group.isEmpty {
                 counts[group, default: 0] += 1
             }
         }
-        return counts.keys.sorted { lhs, rhs in
+        let sorted = counts.keys.sorted { lhs, rhs in
             let lc = counts[lhs, default: 0]
             let rc = counts[rhs, default: 0]
             return lc == rc ? lhs < rhs : lc > rc
         }
+        cachedSnippetGroups = sorted
+        return sorted
     }
 
     func playFeedbackSound(stackPop: Bool = false) {
@@ -727,17 +819,20 @@ final class ClipboardStore: ObservableObject {
     }
 
     func availableSourceApps() -> [String] {
+        if let cachedSourceApps { return cachedSourceApps }
         var counts: [String: Int] = [:]
         for entry in entries {
             if let app = entry.sourceApp, !app.isEmpty {
                 counts[app, default: 0] += 1
             }
         }
-        return counts.keys.sorted { lhs, rhs in
+        let sorted = counts.keys.sorted { lhs, rhs in
             let lc = counts[lhs, default: 0]
             let rc = counts[rhs, default: 0]
             return lc == rc ? lhs < rhs : lc > rc
         }
+        cachedSourceApps = sorted
+        return sorted
     }
 
     static func groupedByTime(
@@ -745,15 +840,36 @@ final class ClipboardStore: ObservableObject {
         relativeTo now: Date = Date(),
         calendar: Calendar = .current
     ) -> [(group: HistoryTimeGroup, items: [(index: Int, entry: ClipboardEntry)])] {
-        var buckets: [HistoryTimeGroup: [(Int, ClipboardEntry)]] = [:]
+        let startOfToday = calendar.startOfDay(for: now)
+        let startOfTomorrow = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday.addingTimeInterval(86_400)
+        let startOfYesterday = calendar.date(byAdding: .day, value: -1, to: startOfToday) ?? startOfToday.addingTimeInterval(-86_400)
+        let startOfWeek = calendar.date(byAdding: .day, value: -7, to: startOfToday) ?? startOfToday.addingTimeInterval(-7 * 86_400)
+
+        var todayItems: [(Int, ClipboardEntry)] = []
+        var yesterdayItems: [(Int, ClipboardEntry)] = []
+        var weekItems: [(Int, ClipboardEntry)] = []
+        var earlierItems: [(Int, ClipboardEntry)] = []
+
         for (idx, entry) in entries.enumerated() {
-            let group = HistoryTimeGroup.classify(entry.createdAt, relativeTo: now, calendar: calendar)
-            buckets[group, default: []].append((idx, entry))
+            let d = entry.createdAt
+            if d >= startOfToday && d < startOfTomorrow {
+                todayItems.append((idx, entry))
+            } else if d >= startOfYesterday && d < startOfToday {
+                yesterdayItems.append((idx, entry))
+            } else if d >= startOfWeek {
+                weekItems.append((idx, entry))
+            } else {
+                earlierItems.append((idx, entry))
+            }
         }
-        return HistoryTimeGroup.allCases.compactMap { group in
-            guard let items = buckets[group], !items.isEmpty else { return nil }
-            return (group: group, items: items)
-        }
+
+        var result: [(group: HistoryTimeGroup, items: [(index: Int, entry: ClipboardEntry)])] = []
+        result.reserveCapacity(4)
+        if !todayItems.isEmpty { result.append((.today, todayItems)) }
+        if !yesterdayItems.isEmpty { result.append((.yesterday, yesterdayItems)) }
+        if !weekItems.isEmpty { result.append((.thisWeek, weekItems)) }
+        if !earlierItems.isEmpty { result.append((.earlier, earlierItems)) }
+        return result
     }
 
     func startMonitoring() {
@@ -820,12 +936,11 @@ final class ClipboardStore: ObservableObject {
     }
 
     func isAppExcluded(name: String?, bundleID: String?) -> Bool {
-        let normalizedSet = Set(excludedApps.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }.filter { !$0.isEmpty })
-        guard !normalizedSet.isEmpty else { return false }
-        if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), normalizedSet.contains(name) {
+        guard !normalizedExcludedApps.isEmpty else { return false }
+        if let name = name?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), normalizedExcludedApps.contains(name) {
             return true
         }
-        if let bundleID = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), normalizedSet.contains(bundleID) {
+        if let bundleID = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), normalizedExcludedApps.contains(bundleID) {
             return true
         }
         return false
@@ -899,7 +1014,8 @@ final class ClipboardStore: ObservableObject {
 
     func add(_ entry: ClipboardEntry) {
         var incoming = entry
-        if let first = entries.first, first.duplicateKey == incoming.duplicateKey {
+        let incomingKey = incoming.duplicateKey
+        if let first = entries.first, first.duplicateKey == incomingKey {
             if let newFile = incoming.imageFileName, newFile != first.imageFileName {
                 storage.deleteImage(fileName: newFile)
             }
@@ -923,7 +1039,9 @@ final class ClipboardStore: ObservableObject {
                 merged = true
             }
             if merged {
-                storage.upsertEntry(entries[0], fallbackAll: { self.entries })
+                searchIndex.removeValue(forKey: entries[0].id)
+                let idx = indexedSearch(for: entries[0])
+                storage.upsertEntry(entries[0], searchableText: idx.foldedText, fallbackAll: { self.entries })
                 publishWidgetSnapshot()
             }
             if isStackRecording {
@@ -942,7 +1060,7 @@ final class ClipboardStore: ObservableObject {
         var oldRichFiles: [String] = []
         var removedIDs: [UUID] = []
         entries.removeAll { existing in
-            guard existing.duplicateKey == incoming.duplicateKey else { return false }
+            guard existing.duplicateKey == incomingKey else { return false }
             if existing.isFavorite { preservedFavorite = true }
             if preservedAlias == nil { preservedAlias = existing.alias }
             if preservedGroup == nil { preservedGroup = existing.snippetGroup }
@@ -975,8 +1093,12 @@ final class ClipboardStore: ObservableObject {
         }
 
         let evictedIDs = enforceMaxEntries()
-        storage.deleteEntryRows(ids: removedIDs + evictedIDs, fallbackAll: { self.entries })
-        storage.upsertEntry(incoming, fallbackAll: { self.entries })
+        let allDeleted = removedIDs + evictedIDs
+        for id in allDeleted {
+            searchIndex.removeValue(forKey: id)
+        }
+        let idx = indexedSearch(for: incoming)
+        storage.commit(upsert: incoming, searchableText: idx.foldedText, deleteIDs: allDeleted, fallbackAll: { self.entries })
         publishWidgetSnapshot()
 
         if enableImageOCR, incoming.kind == .image, incoming.ocrText == nil {
@@ -1036,7 +1158,9 @@ final class ClipboardStore: ObservableObject {
                 changed = true
             }
             if changed {
-                self.storage.upsertEntry(self.entries[index], fallbackAll: { self.entries })
+                self.searchIndex.removeValue(forKey: targetID)
+                let idx = self.indexedSearch(for: self.entries[index])
+                self.storage.upsertEntry(self.entries[index], searchableText: idx.foldedText, fallbackAll: { self.entries })
             }
         }
     }
@@ -1138,7 +1262,9 @@ final class ClipboardStore: ObservableObject {
         entries[index].imageHash = ClipboardStorage.sha256Hex(for: optimized.data)
         entries[index].ocrText = nil
         entries[index].detectedBarcodes = []
-        storage.upsertEntry(entries[index], fallbackAll: { self.entries })
+        searchIndex.removeValue(forKey: entry.id)
+        let idx = indexedSearch(for: entries[index])
+        storage.upsertEntry(entries[index], searchableText: idx.foldedText, fallbackAll: { self.entries })
         if enableImageOCR {
             runOCR(for: entries[index])
         }
@@ -1222,7 +1348,9 @@ final class ClipboardStore: ObservableObject {
         } else if entries[index].kind == .text, TextTransformer.detectURL(in: newText) != nil {
             entries[index].kind = .link
         }
-        storage.upsertEntry(entries[index], fallbackAll: { self.entries })
+        searchIndex.removeValue(forKey: entry.id)
+        let idx = indexedSearch(for: entries[index])
+        storage.upsertEntry(entries[index], searchableText: idx.foldedText, fallbackAll: { self.entries })
     }
 
     func mergeEntries(_ selected: [ClipboardEntry], separator: String) -> String {
@@ -1234,7 +1362,10 @@ final class ClipboardStore: ObservableObject {
         let removed = entries.filter { ids.contains($0.id) }
         entries.removeAll { ids.contains($0.id) }
         removed.forEach { storage.deleteAssociatedFiles(for: $0) }
-        ids.forEach { unlockedVaultTexts.removeValue(forKey: $0) }
+        ids.forEach {
+            unlockedVaultTexts.removeValue(forKey: $0)
+            searchIndex.removeValue(forKey: $0)
+        }
         pasteStack.removeAll { ids.contains($0.id) }
         storage.deleteEntryRows(ids: Array(ids), fallbackAll: { self.entries })
         publishWidgetSnapshot()
@@ -1249,7 +1380,9 @@ final class ClipboardStore: ObservableObject {
         if entries[index].alias != nil {
             entries[index].isFavorite = true
         }
-        storage.upsertEntry(entries[index], fallbackAll: { self.entries })
+        searchIndex.removeValue(forKey: entry.id)
+        let idx = indexedSearch(for: entries[index])
+        storage.upsertEntry(entries[index], searchableText: idx.foldedText, fallbackAll: { self.entries })
         if enableSnippetSync { syncSnippetsNow() }
     }
 
@@ -1264,6 +1397,7 @@ final class ClipboardStore: ObservableObject {
         entries.removeAll { $0.id == entry.id }
         storage.deleteAssociatedFiles(for: entry)
         unlockedVaultTexts.removeValue(forKey: entry.id)
+        searchIndex.removeValue(forKey: entry.id)
         pasteStack.removeAll { $0.id == entry.id }
         storage.deleteEntryRows(ids: [entry.id], fallbackAll: { self.entries })
         publishWidgetSnapshot()
@@ -1274,7 +1408,10 @@ final class ClipboardStore: ObservableObject {
         let removedIDs = Set(removed.map(\.id))
         entries.removeAll { !$0.isFavorite }
         removed.forEach { storage.deleteAssociatedFiles(for: $0) }
-        removedIDs.forEach { unlockedVaultTexts.removeValue(forKey: $0) }
+        removedIDs.forEach {
+            unlockedVaultTexts.removeValue(forKey: $0)
+            searchIndex.removeValue(forKey: $0)
+        }
         pasteStack.removeAll { removedIDs.contains($0.id) }
         storage.deleteEntryRows(ids: removed.map(\.id), fallbackAll: { self.entries })
         publishWidgetSnapshot()
@@ -1472,8 +1609,18 @@ private extension NSImage {
 extension String {
     var detectedHexColor: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
-        let pattern = #"^#?[0-9a-fA-F]{6}$"#
-        guard trimmed.range(of: pattern, options: .regularExpression) != nil else { return nil }
-        return trimmed.hasPrefix("#") ? trimmed.uppercased() : "#\(trimmed.uppercased())"
+        let bytes = trimmed.utf8
+        let hasHash = bytes.first == 0x23
+        guard bytes.count == (hasHash ? 7 : 6) else { return nil }
+        var idx = hasHash ? bytes.index(after: bytes.startIndex) : bytes.startIndex
+        while idx < bytes.endIndex {
+            let b = bytes[idx]
+            let isHex = (b >= 0x30 && b <= 0x39)
+                || (b >= 0x41 && b <= 0x46)
+                || (b >= 0x61 && b <= 0x66)
+            if !isHex { return nil }
+            idx = bytes.index(after: idx)
+        }
+        return hasHash ? trimmed.uppercased() : "#\(trimmed.uppercased())"
     }
 }

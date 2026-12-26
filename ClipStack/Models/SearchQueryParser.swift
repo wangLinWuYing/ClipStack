@@ -23,7 +23,7 @@ struct ParsedSearchQuery: Equatable {
             || requireOCR || requireQR || requireAlias
     }
 
-    func matches(_ entry: ClipboardEntry) -> Bool {
+    func matches(_ entry: ClipboardEntry, precomputedSearchableText: String? = nil) -> Bool {
         if let appFilter {
             guard let src = entry.sourceApp?.lowercased(), src.contains(appFilter) else { return false }
         }
@@ -42,7 +42,7 @@ struct ParsedSearchQuery: Equatable {
         if requireAlias && (entry.alias?.isEmpty != false) { return false }
 
         if terms.isEmpty { return true }
-        let content = entry.searchableText
+        let content = precomputedSearchableText ?? entry.searchableText
         return terms.allSatisfy { content.contains($0) }
     }
 }

@@ -82,58 +82,91 @@ extension ClipboardStorage {
         return (scan.imageFiles.count + scan.richFiles.count, scan.bytes)
     }
 
+    private func scanDirectory(_ dir: URL) -> (totalBytes: Int64, fileSizes: [String: Int64]) {
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.fileSizeKey],
+            options: []
+        ) else {
+            return (0, [:])
+        }
+        var total: Int64 = 0
+        var sizes: [String: Int64] = [:]
+        sizes.reserveCapacity(urls.count)
+        for url in urls {
+            let sz = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            total += sz
+            sizes[url.lastPathComponent] = sz
+        }
+        return (total, sizes)
+    }
+
     func computeInsights(for entries: [ClipboardEntry]) -> StorageInsightsReport {
         let dbBytes = databaseDiskBytes()
-        let imgBytes = directoryDiskBytes(imagesDirectory)
-        let richBytes = directoryDiskBytes(richDataDirectory)
+        let imgScan = scanDirectory(imagesDirectory)
+        let richScan = scanDirectory(richDataDirectory)
 
-        let countsByKind = Dictionary(grouping: entries, by: \.kind).mapValues(\.count)
-
+        var countsByKind: [ClipboardEntryKind: Int] = [:]
         var appCounts: [String: Int] = [:]
+        var activeImages = Set<String>()
+        var activeRich = Set<String>()
+        var favoriteCount = 0
+        var lockedCount = 0
+        var largeImageItems: [StorageInsightsReport.LargeImageItem] = []
+
         for entry in entries {
+            countsByKind[entry.kind, default: 0] += 1
+            if entry.isFavorite { favoriteCount += 1 }
+            if entry.isLocked { lockedCount += 1 }
             if let app = entry.sourceApp, !app.isEmpty {
                 appCounts[app, default: 0] += 1
             }
+            if let imgFile = entry.imageFileName {
+                activeImages.insert(imgFile)
+            }
+            if let rtf = entry.rtfFileName { activeRich.insert(rtf) }
+            if let html = entry.htmlFileName { activeRich.insert(html) }
+
+            if entry.kind == .image {
+                let diskSize = entry.imageFileName.flatMap { imgScan.fileSizes[$0] } ?? Int64(entry.byteCount)
+                largeImageItems.append(StorageInsightsReport.LargeImageItem(entry: entry, bytes: diskSize))
+            }
         }
-        let unsortedApps: [StorageInsightsReport.AppStat] = appCounts.map { key, value in
+
+        let appStats: [StorageInsightsReport.AppStat] = appCounts.map { key, value in
             StorageInsightsReport.AppStat(app: key, count: value)
         }
-        let sortedApps = unsortedApps.sorted { lhs, rhs in
-            if lhs.count == rhs.count { return lhs.app < rhs.app }
-            return lhs.count > rhs.count
+        let sortedApps = appStats.sorted { lhs, rhs in
+            lhs.count == rhs.count ? lhs.app < rhs.app : lhs.count > rhs.count
         }
         let topApps = Array(sortedApps.prefix(8))
+        let sortedLargeImages = largeImageItems.sorted { $0.bytes > $1.bytes }
+        let largestImages = Array(sortedLargeImages.prefix(10))
 
-        let imageEntries = entries.filter { $0.kind == .image }
-        var largeImageItems: [StorageInsightsReport.LargeImageItem] = []
-        largeImageItems.reserveCapacity(imageEntries.count)
-        for entry in imageEntries {
-            let diskSize: Int64
-            if let fileName = entry.imageFileName,
-               let sz = try? imageURL(for: fileName).resourceValues(forKeys: [.fileSizeKey]).fileSize {
-                diskSize = Int64(sz)
-            } else {
-                diskSize = Int64(entry.byteCount)
-            }
-            largeImageItems.append(StorageInsightsReport.LargeImageItem(entry: entry, bytes: diskSize))
+        var orphanCount = 0
+        var orphanBytes: Int64 = 0
+        for (name, sz) in imgScan.fileSizes where !activeImages.contains(name) {
+            orphanCount += 1
+            orphanBytes += sz
         }
-        let largestImages = Array(largeImageItems.sorted { $0.bytes > $1.bytes }.prefix(10))
-
-        let orphans = scanOrphanFiles(for: entries)
+        for (name, sz) in richScan.fileSizes where !activeRich.contains(name) {
+            orphanCount += 1
+            orphanBytes += sz
+        }
 
         return StorageInsightsReport(
-            totalBytes: dbBytes + imgBytes + richBytes,
+            totalBytes: dbBytes + imgScan.totalBytes + richScan.totalBytes,
             databaseBytes: dbBytes,
-            imagesBytes: imgBytes,
-            richDataBytes: richBytes,
+            imagesBytes: imgScan.totalBytes,
+            richDataBytes: richScan.totalBytes,
             entryCount: entries.count,
-            favoriteCount: entries.filter(\.isFavorite).count,
-            lockedCount: entries.filter(\.isLocked).count,
+            favoriteCount: favoriteCount,
+            lockedCount: lockedCount,
             countsByKind: countsByKind,
             topApps: topApps,
             largestImages: largestImages,
-            orphanFileCount: orphans.imageFiles.count + orphans.richFiles.count,
-            orphanBytes: orphans.bytes
+            orphanFileCount: orphanCount,
+            orphanBytes: orphanBytes
         )
     }
 }

@@ -19,16 +19,18 @@ enum SnippetExpansionMatcher {
 
         let loweredBuffer = buffer.lowercased()
         let loweredPrefix = cleanPrefix.lowercased()
+        guard loweredBuffer.contains(loweredPrefix) else { return nil }
 
         // Sort longest alias first so `;email-work` wins over `;email` if ever overlapping.
-        let candidates = entries
-            .filter { !$0.isLocked && ($0.kind == .text || $0.kind == .link) }
-            .compactMap { entry -> (alias: String, entry: ClipboardEntry)? in
-                guard let alias = entry.alias?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !alias.isEmpty else { return nil }
-                return (alias, entry)
-            }
-            .sorted { $0.alias.count > $1.alias.count }
+        var candidates: [(alias: String, entry: ClipboardEntry)] = []
+        for entry in entries {
+            guard !entry.isLocked, (entry.kind == .text || entry.kind == .link),
+                  let rawAlias = entry.alias?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !rawAlias.isEmpty else { continue }
+            candidates.append((rawAlias, entry))
+        }
+        guard !candidates.isEmpty else { return nil }
+        candidates.sort { $0.alias.count > $1.alias.count }
 
         for candidate in candidates {
             let fullTrigger = loweredPrefix + candidate.alias.lowercased()
@@ -114,11 +116,14 @@ final class SnippetExpander {
             buffer = ""
             return
         case kVK_Space, kVK_Tab:
-            if let hit = SnippetExpansionMatcher.match(
+            let prefix = store.snippetTriggerPrefix.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !prefix.isEmpty,
+               buffer.range(of: prefix, options: .caseInsensitive) != nil,
+               let hit = SnippetExpansionMatcher.match(
                 buffer: buffer,
-                prefix: store.snippetTriggerPrefix,
+                prefix: prefix,
                 entries: store.entries
-            ) {
+               ) {
                 buffer = ""
                 expand(hit, store: store)
             } else {

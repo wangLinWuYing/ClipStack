@@ -19,6 +19,7 @@ struct ClipStackSettings: View {
     @State private var newScriptName = ""
     @State private var newScriptCommand = ""
     @State private var diskUsage: Int64 = 0
+    @State private var isVisible = false
     @State private var backupMessage: String?
     @State private var checkingUpdate = false
     @State private var updateResult: UpdateCheckResult?
@@ -476,7 +477,13 @@ struct ClipStackSettings: View {
         }
         .formStyle(.grouped)
         .tint(Color(red: 0.114, green: 0.435, blue: 0.886))
-        .onAppear { refreshStatus() }
+        .onAppear {
+            isVisible = true
+            refreshStatus()
+        }
+        .onDisappear {
+            isVisible = false
+        }
         .task(id: trusted) {
             guard !trusted else { return }
             while !Task.isCancelled {
@@ -489,15 +496,19 @@ struct ClipStackSettings: View {
                 }
             }
         }
-        .onChange(of: store.entries.count) { diskUsage = store.diskUsageBytes() }
+        .onChange(of: store.entriesRevision) {
+            guard isVisible else { return }
+            refreshDiskUsageAsync()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            guard isVisible else { return }
             refreshStatus()
         }
         .alert("清理 \(store.entries.count - favorites) 条记录？", isPresented: $confirmClear) {
             Button("取消", role: .cancel) {}
             Button("清理", role: .destructive) {
                 store.clearNonFavorites()
-                diskUsage = store.diskUsageBytes()
+                refreshDiskUsageAsync()
             }
         } message: {
             Text("所有收藏都会保留。清理后无法撤销。")
@@ -507,7 +518,17 @@ struct ClipStackSettings: View {
     private func refreshStatus() {
         trusted = store.canPaste
         launchAtLogin = SMAppService.mainApp.status == .enabled
-        diskUsage = store.diskUsageBytes()
+        refreshDiskUsageAsync()
+    }
+
+    private func refreshDiskUsageAsync() {
+        let storage = store.storage
+        Task.detached(priority: .utility) {
+            let bytes = storage.totalDiskUsageBytes()
+            await MainActor.run {
+                diskUsage = bytes
+            }
+        }
     }
 
     private func setLaunchAtLogin(_ enabled: Bool) {
