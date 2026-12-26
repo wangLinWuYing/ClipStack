@@ -86,11 +86,17 @@ struct ClipStackSettings: View {
                     if trusted {
                         Label(L10n.text("已开启", en: "Enabled"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                     } else {
-                        Button(L10n.text("请求权限…", en: "Grant Permission…")) { store.requestAccessibilityPermission() }
+                        Button(L10n.text("打开系统设置授权…", en: "Open Accessibility Settings…")) {
+                            store.requestAccessibilityPermission()
+                        }
                     }
                 } label: {
                     Label(L10n.text("辅助功能权限", en: "Accessibility Permission"), systemImage: "accessibility")
-                    Text(L10n.text("未授权时仍可复制，返回原应用后按 ⌘V 粘贴。", en: "Without permission, ClipStack copies and returns so you can press ⌘V."))
+                    Text(
+                        trusted
+                            ? L10n.text("已授权，选择记录后将自动粘贴回上一个应用。", en: "Granted. Selected items paste directly into the previous app.")
+                            : L10n.text("未授权时仍可复制并按 ⌘V 粘贴。若更新后开关已打开但仍提示未授权，请在系统设置中点「-」移除后重新添加 ClipStack。", en: "Still copies without permission (press ⌘V). After an update, remove & re-add ClipStack in Accessibility if the toggle looks stuck.")
+                    )
                 }
             }
 
@@ -471,6 +477,18 @@ struct ClipStackSettings: View {
         .formStyle(.grouped)
         .tint(Color(red: 0.114, green: 0.435, blue: 0.886))
         .onAppear { refreshStatus() }
+        .task(id: trusted) {
+            guard !trusted else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1.5))
+                guard !Task.isCancelled else { break }
+                let nowTrusted = store.canPaste
+                if nowTrusted != trusted {
+                    trusted = nowTrusted
+                    break
+                }
+            }
+        }
         .onChange(of: store.entries.count) { diskUsage = store.diskUsageBytes() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshStatus()
