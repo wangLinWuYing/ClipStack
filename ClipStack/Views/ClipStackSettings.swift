@@ -80,6 +80,11 @@ struct ClipStackSettings: View {
                     Label(L10n.text("操作音效反馈", en: "Sound Feedback"), systemImage: "speaker.wave.2")
                     Text(L10n.text("复制与粘贴栈出栈时播放轻柔的系统提示音。", en: "Play a subtle macOS system sound on copy and Paste Stack pop."))
                 }
+
+                Toggle(isOn: $store.expertMode) {
+                    Label(L10n.text("开发者与专家模式", en: "Developer & Expert Mode"), systemImage: "wrench.and.screwdriver")
+                    Text(L10n.text("默认隐藏 Shell 脚本管道、AI 接口等进阶配置，让日常使用保持清爽。", en: "Shows Shell script pipelines, custom AI endpoints, and power-user search directives."))
+                }
             }
 
             Section(L10n.text("自动粘贴", en: "Auto-Paste")) {
@@ -133,7 +138,9 @@ struct ClipStackSettings: View {
                     }
                 }
                 LabeledContent(L10n.text("搜索", en: "Search"), value: "⌘ F")
-                LabeledContent(L10n.text("极客搜索语法", en: "Search Directives"), value: "app:  type:  group:  is:fav  is:locked  has:ocr")
+                if store.expertMode {
+                    LabeledContent(L10n.text("进阶搜索语法", en: "Search Directives"), value: "app:  type:  group:  is:fav  is:locked  has:ocr")
+                }
                 LabeledContent(L10n.text("选择记录", en: "Select Item"), value: "↑  ↓")
                 LabeledContent(L10n.text("粘贴选中项", en: "Paste Selected"), value: "↩")
                 LabeledContent(L10n.text("纯文本粘贴选中项", en: "Paste Plain Text"), value: "⇧ ↩")
@@ -264,7 +271,7 @@ struct ClipStackSettings: View {
                 }
             }
 
-            Section(L10n.text("本机历史与存储（SQLite + FTS5）", en: "History & Storage (SQLite + FTS5)")) {
+            Section(L10n.text("本机历史与存储", en: "History & Local Storage")) {
                 Picker("历史上限（收藏不计入淘汰）", selection: $store.maxEntries) {
                     Text("200 条").tag(200)
                     Text("500 条").tag(500)
@@ -351,10 +358,10 @@ struct ClipStackSettings: View {
                 }
             }
 
-            Section(L10n.text("全局短语原地展开（轻量 TextExpander · 默认关闭）", en: "Inline Snippet Expansion (Off by Default)")) {
+            Section(L10n.text("常用信息卡自动展开（默认关闭）", en: "Info Card Auto-Expand (Off by Default)")) {
                 Toggle(isOn: $store.enableSnippetExpansion) {
-                    Label(L10n.text("输入触发词自动展开常用短语", en: "Auto-Expand Snippets Inline"), systemImage: "text.badge.checkmark")
-                    Text(L10n.text("需开启辅助功能权限。在任意应用输入「\(store.snippetTriggerPrefix)别名」后按空格或 Tab 自动替换（支持 {{date}}/{{uuid}}）。", en: "Requires Accessibility. Type '\(store.snippetTriggerPrefix)alias' + Space/Tab in any app to expand inline."))
+                    Label(L10n.text("输入触发词自动填入常用信息卡", en: "Auto-Expand Info Cards Inline"), systemImage: "text.badge.checkmark")
+                    Text(L10n.text("需开启辅助功能权限。在任意应用输入「\(store.snippetTriggerPrefix)别名」后按空格或 Tab 自动替换（适合常用地址、发票抬头与高频回复）。", en: "Requires Accessibility. Type '\(store.snippetTriggerPrefix)alias' + Space/Tab in any app to expand inline."))
                 }
                 if store.enableSnippetExpansion {
                     Picker(L10n.text("触发前缀", en: "Trigger Prefix"), selection: $store.snippetTriggerPrefix) {
@@ -366,65 +373,67 @@ struct ClipStackSettings: View {
                 }
             }
 
-            Section(L10n.text("自定义 Shell 转换脚本管道", en: "Custom Shell Transform Scripts")) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(L10n.text("将选中文本通过 stdin 传入 zsh 命令并取 stdout 结果。", en: "Pipes selected text via stdin to /bin/zsh and captures stdout."))
-                        .font(.caption).foregroundStyle(.secondary)
-                    HStack(spacing: 8) {
-                        TextField(L10n.text("脚本名称（如 jq 格式化）", en: "Name (e.g. jq pretty)"), text: $newScriptName)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 140)
-                        TextField(L10n.text("命令（如 jq .）", en: "Command (e.g. jq .)"), text: $newScriptCommand)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit { addCustomScriptItem() }
-                        Button(L10n.text("添加", en: "Add")) { addCustomScriptItem() }
-                            .disabled(newScriptName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || newScriptCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                    ForEach(store.customScripts) { script in
+            if store.expertMode {
+                Section(L10n.text("自定义 Shell 转换脚本管道", en: "Custom Shell Transform Scripts")) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L10n.text("将选中文本通过 stdin 传入 zsh 命令并取 stdout 结果。", en: "Pipes selected text via stdin to /bin/zsh and captures stdout."))
+                            .font(.caption).foregroundStyle(.secondary)
                         HStack(spacing: 8) {
-                            Image(systemName: "terminal").foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(script.name).font(.system(size: 12.5, weight: .medium))
-                                Text(script.command).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Button {
-                                store.removeCustomScript(script.id)
-                            } label: {
-                                Image(systemName: "trash").foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.borderless)
+                            TextField(L10n.text("脚本名称（如 jq 格式化）", en: "Name (e.g. jq pretty)"), text: $newScriptName)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 140)
+                            TextField(L10n.text("命令（如 jq .）", en: "Command (e.g. jq .)"), text: $newScriptCommand)
+                                .textFieldStyle(.roundedBorder)
+                                .onSubmit { addCustomScriptItem() }
+                            Button(L10n.text("添加", en: "Add")) { addCustomScriptItem() }
+                                .disabled(newScriptName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || newScriptCommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
-                        .padding(.vertical, 2)
+                        ForEach(store.customScripts) { script in
+                            HStack(spacing: 8) {
+                                Image(systemName: "terminal").foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(script.name).font(.system(size: 12.5, weight: .medium))
+                                    Text(script.command).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button {
+                                    store.removeCustomScript(script.id)
+                                } label: {
+                                    Image(systemName: "trash").foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                            .padding(.vertical, 2)
+                        }
                     }
                 }
-            }
 
-            Section(L10n.text("本地 AI 快捷处理（可选 · 默认关闭）", en: "Optional AI Transforms (Off by Default)")) {
-                Toggle(isOn: $store.aiConfig.enabled) {
-                    Label(L10n.text("启用 AI 快捷转换（翻译 / 摘要 / 解释代码 / 润色）", en: "Enable AI Transforms"), systemImage: "sparkles")
-                    Text(L10n.text("纯原生 HTTP 请求，默认指向本机 Ollama，不上传任何历史记录。", en: "Direct URLSession HTTP call to local Ollama or any OpenAI-compatible API."))
-                }
-                if store.aiConfig.enabled {
-                    HStack(spacing: 8) {
-                        Text(L10n.text("快速预设：", en: "Preset:")).font(.caption).foregroundStyle(.secondary)
-                        Button("Ollama (Local)") {
-                            store.aiConfig.endpoint = "http://localhost:11434/v1/chat/completions"
-                            store.aiConfig.model = "qwen2.5:7b"
-                            store.aiConfig.apiKey = ""
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        Button("OpenAI API") {
-                            store.aiConfig.endpoint = "https://api.openai.com/v1/chat/completions"
-                            store.aiConfig.model = "gpt-4o-mini"
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                Section(L10n.text("本地 AI 快捷处理（可选 · 默认关闭）", en: "Optional AI Transforms (Off by Default)")) {
+                    Toggle(isOn: $store.aiConfig.enabled) {
+                        Label(L10n.text("启用 AI 快捷转换（翻译 / 摘要 / 解释代码 / 润色）", en: "Enable AI Transforms"), systemImage: "sparkles")
+                        Text(L10n.text("纯原生 HTTP 请求，默认指向本机 Ollama，不上传任何历史记录。", en: "Direct URLSession HTTP call to local Ollama or any OpenAI-compatible API."))
                     }
-                    TextField(L10n.text("API 地址", en: "Endpoint URL"), text: $store.aiConfig.endpoint)
-                    TextField(L10n.text("模型名称", en: "Model"), text: $store.aiConfig.model)
-                    SecureField(L10n.text("API Key（本地 Ollama 可留空）", en: "API Key (optional for local Ollama)"), text: $store.aiConfig.apiKey)
+                    if store.aiConfig.enabled {
+                        HStack(spacing: 8) {
+                            Text(L10n.text("快速预设：", en: "Preset:")).font(.caption).foregroundStyle(.secondary)
+                            Button("Ollama (Local)") {
+                                store.aiConfig.endpoint = "http://localhost:11434/v1/chat/completions"
+                                store.aiConfig.model = "qwen2.5:7b"
+                                store.aiConfig.apiKey = ""
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            Button("OpenAI API") {
+                                store.aiConfig.endpoint = "https://api.openai.com/v1/chat/completions"
+                                store.aiConfig.model = "gpt-4o-mini"
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        TextField(L10n.text("API 地址", en: "Endpoint URL"), text: $store.aiConfig.endpoint)
+                        TextField(L10n.text("模型名称", en: "Model"), text: $store.aiConfig.model)
+                        SecureField(L10n.text("API Key（本地 Ollama 可留空）", en: "API Key (optional for local Ollama)"), text: $store.aiConfig.apiKey)
+                    }
                 }
             }
 
@@ -764,10 +773,11 @@ private struct LocalSuiteStripView: View {
     @State private var resolvedApps: [String: (url: URL, icon: NSImage)] = [:]
 
     private let members: [SuiteMember] = [
+        .init(id: "suworkbench", name: "工作台", fallbackSymbol: "square.grid.2x2", mineralColor: Color(red: 0.169, green: 0.357, blue: 0.471)),
         .init(id: "clipstack", name: "ClipStack", fallbackSymbol: "doc.on.clipboard", mineralColor: Color(red: 0.114, green: 0.435, blue: 0.886)),
         .init(id: "calendartodo", name: "CalendarTodo", fallbackSymbol: "calendar", mineralColor: Color(red: 0.875, green: 0.420, blue: 0.153)),
         .init(id: "markwrite", name: "MarkWrite", fallbackSymbol: "doc.text", mineralColor: Color(red: 0.784, green: 0.235, blue: 0.180)),
-        .init(id: "activitylogger", name: "ActivityLogger", fallbackSymbol: "chart.bar.xaxis", mineralColor: Color(red: 0.118, green: 0.549, blue: 0.463))
+        .init(id: "activitylogger", name: "素时账本", fallbackSymbol: "chart.bar.xaxis", mineralColor: Color(red: 0.118, green: 0.549, blue: 0.463))
     ]
 
     var body: some View {

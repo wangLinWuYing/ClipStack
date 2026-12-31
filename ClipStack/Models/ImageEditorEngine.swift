@@ -3,9 +3,115 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 import Foundation
 
-/// Pure CoreImage / CoreGraphics image redaction (mosaic / Gaussian blur) and cropping engine.
+/// Oriental porcelain & mineral glaze backdrop presets for one-click screenshot beautification.
+enum BeautifyPreset: String, CaseIterable, Identifiable {
+    case porcelain
+    case indigoMist
+    case warmApricot
+    case inkStone
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .porcelain: return L10n.text("素瓷", en: "Porcelain")
+        case .indigoMist: return L10n.text("山湖", en: "Indigo")
+        case .warmApricot: return L10n.text("暖柿", en: "Apricot")
+        case .inkStone: return L10n.text("墨砚", en: "Ink")
+        }
+    }
+
+    var gradientColors: (NSColor, NSColor) {
+        switch self {
+        case .porcelain:
+            return (NSColor(calibratedRed: 0.969, green: 0.961, blue: 0.941, alpha: 1),
+                    NSColor(calibratedRed: 0.918, green: 0.902, blue: 0.867, alpha: 1))
+        case .indigoMist:
+            return (NSColor(calibratedRed: 0.886, green: 0.925, blue: 0.949, alpha: 1),
+                    NSColor(calibratedRed: 0.776, green: 0.855, blue: 0.902, alpha: 1))
+        case .warmApricot:
+            return (NSColor(calibratedRed: 0.988, green: 0.949, blue: 0.910, alpha: 1),
+                    NSColor(calibratedRed: 0.957, green: 0.871, blue: 0.792, alpha: 1))
+        case .inkStone:
+            return (NSColor(calibratedRed: 0.192, green: 0.204, blue: 0.224, alpha: 1),
+                    NSColor(calibratedRed: 0.118, green: 0.125, blue: 0.141, alpha: 1))
+        }
+    }
+}
+
+/// Pure CoreImage / CoreGraphics image redaction (mosaic / Gaussian blur), cropping, and beautify engine.
 enum ImageEditorEngine {
     private static let ciContext = CIContext()
+
+    /// Wraps `image` inside a padded porcelain/mineral-glaze canvas with smooth rounded corners and natural drop shadow.
+    static func beautify(
+        image: NSImage,
+        preset: BeautifyPreset = .porcelain,
+        paddingRatio: CGFloat = 0.08,
+        cornerRadius: CGFloat = 14
+    ) -> NSImage? {
+        guard let cgImage = cgImage(from: image) else { return nil }
+        let srcW = CGFloat(cgImage.width)
+        let srcH = CGFloat(cgImage.height)
+        guard srcW > 0, srcH > 0 else { return nil }
+
+        let pad = max(24, round(min(srcW, srcH) * max(0.03, min(paddingRatio, 0.25))))
+        let canvasW = Int(srcW + pad * 2)
+        let canvasH = Int(srcH + pad * 2)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: canvasW,
+            height: canvasH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        let (topColor, bottomColor) = preset.gradientColors
+        if let gradient = CGGradient(
+            colorsSpace: colorSpace,
+            colors: [topColor.cgColor, bottomColor.cgColor] as CFArray,
+            locations: [0, 1]
+        ) {
+            ctx.drawLinearGradient(
+                gradient,
+                start: CGPoint(x: 0, y: CGFloat(canvasH)),
+                end: CGPoint(x: CGFloat(canvasW), y: 0),
+                options: []
+            )
+        }
+
+        let drawRect = CGRect(x: pad, y: pad, width: srcW, height: srcH)
+        let clampedRadius = min(cornerRadius * (srcW / max(1, image.size.width)), min(srcW, srcH) * 0.12)
+        let cardPath = CGPath(roundedRect: drawRect, cornerWidth: clampedRadius, cornerHeight: clampedRadius, transform: nil)
+
+        // Natural soft elevation shadow
+        ctx.saveGState()
+        let shadowAlpha: CGFloat = preset == .inkStone ? 0.45 : 0.18
+        ctx.setShadow(
+            offset: CGSize(width: 0, height: -max(8, pad * 0.22)),
+            blur: max(18, pad * 0.55),
+            color: NSColor.black.withAlphaComponent(shadowAlpha).cgColor
+        )
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.addPath(cardPath)
+        ctx.fillPath()
+        ctx.restoreGState()
+
+        // Clipped rounded screenshot
+        ctx.saveGState()
+        ctx.addPath(cardPath)
+        ctx.clip()
+        ctx.draw(cgImage, in: drawRect)
+        ctx.restoreGState()
+
+        guard let outputCG = ctx.makeImage() else { return nil }
+        let scale = max(1, srcW / max(1, image.size.width))
+        let logicalSize = NSSize(width: CGFloat(canvasW) / scale, height: CGFloat(canvasH) / scale)
+        return NSImage(cgImage: outputCG, size: logicalSize)
+    }
 
     /// Applies pixelation mosaic strictly inside `normalizedRect` (top-left origin, 0...1 coordinates).
     static func applyMosaic(

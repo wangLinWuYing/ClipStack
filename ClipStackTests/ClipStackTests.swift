@@ -1104,4 +1104,36 @@ final class ClipStackTests: XCTestCase {
         print(String(format: "PERF_CS | upsert200=%.2fms | search50=%.2fms | group50=%.2fms | secret500=%.2fms | json50=%.2fms",
                      dbUpsert200Ms, search50Ms, group50Ms, secret500Ms, json50Ms))
     }
+
+    func testBeautifyPresetsProducePaddedImages() {
+        let base = NSImage(size: NSSize(width: 240, height: 140))
+        base.lockFocus()
+        NSColor.systemBlue.setFill()
+        NSRect(x: 0, y: 0, width: 240, height: 140).fill()
+        base.unlockFocus()
+
+        for preset in BeautifyPreset.allCases {
+            let output = ImageEditorEngine.beautify(image: base, preset: preset)
+            XCTAssertNotNil(output, "Beautify preset \(preset.rawValue) should produce an image")
+            if let output {
+                XCTAssertGreaterThan(output.size.width, base.size.width)
+                XCTAssertGreaterThan(output.size.height, base.size.height)
+            }
+        }
+    }
+
+    @MainActor
+    func testExpertModeDefaultsToOffForMainstreamUsers() {
+        let suite = "com.clipstack.test.expert.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("cs-expert-\(UUID().uuidString)")
+        let store = ClipboardStore(storage: ClipboardStorage(directory: tempDir), defaults: defaults, migrateLegacy: false)
+        XCTAssertFalse(store.expertMode)
+        store.expertMode = true
+        XCTAssertTrue(defaults.bool(forKey: "clipstack.expertMode.v1"))
+        try? FileManager.default.removeItem(at: tempDir)
+    }
 }

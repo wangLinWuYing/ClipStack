@@ -80,6 +80,40 @@ struct ImageEditorSheet: View {
 
             Divider()
 
+            HStack(spacing: 10) {
+                Label(L10n.text("一键美化", en: "Beautify"), systemImage: "wand.and.stars")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.secondary)
+                ForEach(BeautifyPreset.allCases) { preset in
+                    let (top, bottom) = preset.gradientColors
+                    Button {
+                        if let beautified = ImageEditorEngine.beautify(image: currentImage, preset: preset) {
+                            history.append(currentImage)
+                            currentImage = beautified
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(LinearGradient(colors: [Color(nsColor: top), Color(nsColor: bottom)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                .frame(width: 14, height: 14)
+                                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(.primary.opacity(0.18), lineWidth: 0.6))
+                            Text(preset.title)
+                                .font(.system(size: 12))
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .background(Color(nsColor: .controlBackgroundColor))
+
+            Divider()
+
             ZStack {
                 Color(nsColor: .underPageBackgroundColor)
                 GeometryReader { container in

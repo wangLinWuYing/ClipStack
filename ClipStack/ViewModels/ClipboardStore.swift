@@ -235,6 +235,11 @@ final class ClipboardStore: ObservableObject {
             defaults.set(syncSuiteAppearance, forKey: Self.syncSuiteAppearanceKey)
         }
     }
+    @Published var expertMode: Bool {
+        didSet {
+            defaults.set(expertMode, forKey: Self.expertModeKey)
+        }
+    }
     private var isApplyingRemoteAppearance = false
     @Published var pendingSearchQuery: String?
     @Published var ignoreSensitivePasteboard: Bool {
@@ -310,6 +315,7 @@ final class ClipboardStore: ObservableObject {
     private static let autoPauseOnMeetingKey = "clipstack.autoPauseOnMeeting.v1"
     private static let autoPauseOnFocusKey = "clipstack.autoPauseOnFocus.v1"
     private static let syncSuiteAppearanceKey = "clipstack.syncSuiteAppearance.v1"
+    private static let expertModeKey = "clipstack.expertMode.v1"
 
     static let defaultExcludedApps: [String] = [
         "1Password",
@@ -412,6 +418,7 @@ final class ClipboardStore: ObservableObject {
         self.autoPauseOnFocus = defaults.bool(forKey: Self.autoPauseOnFocusKey)
         self.syncSuiteAppearance = defaults.object(forKey: Self.syncSuiteAppearanceKey) != nil
             ? defaults.bool(forKey: Self.syncSuiteAppearanceKey) : true
+        self.expertMode = defaults.bool(forKey: Self.expertModeKey)
 
         if defaults.object(forKey: Self.ignoreSensitiveKey) != nil {
             self.ignoreSensitivePasteboard = defaults.bool(forKey: Self.ignoreSensitiveKey)
