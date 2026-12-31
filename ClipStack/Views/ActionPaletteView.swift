@@ -63,7 +63,7 @@ struct ActionPaletteView: View {
                     Image(systemName: "command")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(tint)
-                    TextField(L10n.text("输入动作名称或关键词（如 pin、qr、json、lock）…", en: "Filter actions (pin, qr, json, lock)…"), text: $query)
+                    TextField(L10n.text("输入动作名称或关键词（如 打码、脱敏、去断行、贴图、二维码、上锁）…", en: "Filter actions (redact, mask, unwrap, pin, qr, lock)…"), text: $query)
                         .textFieldStyle(.plain)
                         .font(.system(size: 14))
                         .focused($searchFocused)

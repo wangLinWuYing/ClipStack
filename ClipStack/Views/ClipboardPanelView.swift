@@ -290,7 +290,7 @@ struct ClipboardPanelView: View {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(tint)
             }
-            if selectedEntries.count == 2 {
+            if selectedEntries.count == 2 && selectedEntries.allSatisfy({ $0.kind != .image && $0.kind != .file }) {
                 Button(L10n.text("对比差异", en: "Diff")) {
                     diffPair = (selectedEntries[1], selectedEntries[0])
                 }
@@ -458,11 +458,15 @@ struct ClipboardPanelView: View {
 
                     Button(action: openInsights) { Image(systemName: "chart.bar.xaxis") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
-                        .font(.system(size: 15)).help(L10n.text("存储与使用洞察", en: "Storage Insights"))
+                        .font(.system(size: 15))
+                        .accessibilityLabel(L10n.text("存储与使用洞察", en: "Storage Insights"))
+                        .help(L10n.text("存储与使用洞察", en: "Storage Insights"))
 
                     Button(action: openSettings) { Image(systemName: "gearshape") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
-                        .font(.system(size: 16)).help(L10n.text("设置  ⌘,", en: "Settings  ⌘,"))
+                        .font(.system(size: 16))
+                        .accessibilityLabel(L10n.text("设置", en: "Settings"))
+                        .help(L10n.text("设置  ⌘,", en: "Settings  ⌘,"))
                 }
             }
             HStack(spacing: quick ? 12 : 8) {

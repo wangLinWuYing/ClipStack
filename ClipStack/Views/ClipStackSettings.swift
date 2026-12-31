@@ -157,12 +157,12 @@ struct ClipStackSettings: View {
             Section(L10n.text("隐私保护", en: "Privacy")) {
                 Toggle(isOn: $store.ignoreSensitivePasteboard) {
                     Label(L10n.text("忽略密码管理器与敏感内容", en: "Ignore Password Managers"), systemImage: "lock.shield")
-                    Text(L10n.text("自动跳过标记为 Concealed / Transient 的剪贴板内容。", en: "Automatically skips Concealed and Transient pasteboard types."))
+                    Text(L10n.text("自动跳过 1Password、钥匙串等工具复制的私密密码，不写入历史。", en: "Automatically skips passwords copied from password managers."))
                 }
 
                 Toggle(isOn: $store.enableSecretGuard) {
-                    Label(L10n.text("敏感凭据正则防火墙（Secret Guard）", en: "Secret Guard (Regex Filter)"), systemImage: "key.slash")
-                    Text(L10n.text("自动拦截 API Key（sk-/ghp_/AKIA）与私钥 PEM，防止误存历史。", en: "Automatically blocks API keys (sk-, ghp_, AKIA) and PEM private keys."))
+                    Label(L10n.text("自动拦截密钥与私密凭据", en: "Block API Keys & Private Credentials"), systemImage: "key.slash")
+                    Text(L10n.text("防止误将开发密钥或证书私钥存入剪贴板历史。", en: "Automatically blocks API keys and private key certificates."))
                 }
 
                 Picker(L10n.text("加密保险箱粘贴后自动清空剪贴板", en: "Vault Auto-Clear Clipboard"), selection: $store.vaultAutoClearSeconds) {
@@ -172,26 +172,28 @@ struct ClipStackSettings: View {
                     Text(L10n.text("60 秒后清空", en: "After 60s")).tag(60)
                 }
 
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(L10n.text("自定义敏感词正则规则", en: "Custom Secret Regex Patterns"))
-                        .font(.subheadline)
-                    HStack(spacing: 8) {
-                        TextField(L10n.text("输入正则表达式（如 CORP_SECRET_[A-Z0-9]{12}）", en: "Regex pattern (e.g. CORP_SECRET_[A-Z0-9]{12})"), text: $newSecretPattern)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit { addCustomSecretRegex() }
-                        Button(L10n.text("添加", en: "Add")) { addCustomSecretRegex() }
-                            .disabled(newSecretPattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                    if let secretPatternError {
-                        Text(secretPatternError).font(.caption).foregroundStyle(.orange)
-                    }
-                    if !store.customSecretPatterns.isEmpty {
-                        FlowTags(items: store.customSecretPatterns) { pattern in
-                            store.removeCustomSecretPattern(pattern)
+                if store.expertMode {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L10n.text("自定义敏感词正则规则（专家模式）", en: "Custom Secret Regex Patterns"))
+                            .font(.subheadline)
+                        HStack(spacing: 8) {
+                            TextField(L10n.text("输入正则表达式（如 CORP_SECRET_[A-Z0-9]{12}）", en: "Regex pattern (e.g. CORP_SECRET_[A-Z0-9]{12})"), text: $newSecretPattern)
+                                .textFieldStyle(.roundedBorder)
+                                .onSubmit { addCustomSecretRegex() }
+                            Button(L10n.text("添加", en: "Add")) { addCustomSecretRegex() }
+                                .disabled(newSecretPattern.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        if let secretPatternError {
+                            Text(secretPatternError).font(.caption).foregroundStyle(.orange)
+                        }
+                        if !store.customSecretPatterns.isEmpty {
+                            FlowTags(items: store.customSecretPatterns) { pattern in
+                                store.removeCustomSecretPattern(pattern)
+                            }
                         }
                     }
+                    .padding(.vertical, 2)
                 }
-                .padding(.vertical, 2)
 
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {

@@ -43,6 +43,13 @@ struct ImageEditorSheet: View {
     let onSaveImage: (NSImage) -> Void
     var onPasteImage: ((NSImage) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var adaptiveVermilion: Color {
+        colorScheme == .dark
+            ? Color(red: 0.910, green: 0.420, blue: 0.365)
+            : Color(red: 0.784, green: 0.235, blue: 0.180)
+    }
 
     @State private var currentImage: NSImage
     @State private var history: [NSImage] = []
@@ -108,6 +115,7 @@ struct ImageEditorSheet: View {
                 } label: {
                     Label(L10n.text("撤销", en: "Undo"), systemImage: "arrow.uturn.backward")
                 }
+                .keyboardShortcut("z", modifiers: .command)
                 .disabled(history.isEmpty)
 
                 Button(L10n.text("还原原图", en: "Reset")) {
@@ -285,7 +293,7 @@ struct ImageEditorSheet: View {
                 } else if let statusBanner {
                     Text(statusBanner)
                         .font(.caption)
-                        .foregroundStyle(Color(red: 0.784, green: 0.235, blue: 0.180))
+                        .foregroundStyle(adaptiveVermilion)
                 } else {
                     Text(L10n.text("在图片上直接拖动或点击以应用「\(tool.title)」", en: "Drag or click directly on the image to apply \(tool.title)"))
                         .font(.caption)
@@ -293,6 +301,7 @@ struct ImageEditorSheet: View {
                 }
                 Spacer()
                 Button(L10n.text("取消", en: "Cancel")) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                 Button(L10n.text("复制图片", en: "Copy Image")) {
                     onCopyImage(currentImage)
                     dismiss()
@@ -303,6 +312,7 @@ struct ImageEditorSheet: View {
                         dismiss()
                     }
                     .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
                 }
                 Button(L10n.text("保存覆盖原记录", en: "Save to History")) {
                     onSaveImage(currentImage)
@@ -313,7 +323,7 @@ struct ImageEditorSheet: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
         }
-        .frame(width: 820, height: 570)
+        .frame(width: 880, height: 580)
     }
 
     private func runAutoPrivacyRedact() {

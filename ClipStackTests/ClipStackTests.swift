@@ -1219,5 +1219,20 @@ final class ClipStackTests: XCTestCase {
         XCTAssertEqual(cardURL?.scheme, "markwrite")
         XCTAssertEqual(cardURL?.host, "card")
         XCTAssertTrue(cardURL?.absoluteString.contains("kind=") == true)
+
+        // Wave 11: 中文日常三键洗稿（去 PDF 硬断行 / 文本隐私脱敏 / 中英间距规范）
+        let pdfExcerpt = "这是从PDF复制的\n第一段文字内容。\n\n- 保留清单项1\n- 保留清单项2"
+        let unwrapped = TextTransformer.unwrapParagraphs(pdfExcerpt)
+        XCTAssertTrue(unwrapped.contains("这是从PDF复制的第一段文字内容。"))
+        XCTAssertTrue(unwrapped.contains("- 保留清单项1"))
+
+        let pii = "联系人 13812345678，邮箱 alice@example.com，证件 110101199001011234"
+        let masked = TextTransformer.redactPII(pii)
+        XCTAssertTrue(masked.contains("138****5678"))
+        XCTAssertTrue(masked.contains("a***@example.com"))
+        XCTAssertTrue(masked.contains("1101**********1234"))
+
+        let spaced = TextTransformer.normalizeSpacing("在Mac上写2026年方案")
+        XCTAssertEqual(spaced, "在 Mac 上写 2026 年方案")
     }
 }

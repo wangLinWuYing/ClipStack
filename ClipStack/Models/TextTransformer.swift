@@ -2,6 +2,9 @@ import AppKit
 import Foundation
 
 enum TextTransformAction: String, CaseIterable, Identifiable {
+    case unwrapChineseParagraphs
+    case redactChinesePII
+    case normalizeCJKSpacing
     case trimWhitespace
     case singleLine
     case uppercase
@@ -17,6 +20,9 @@ enum TextTransformAction: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .unwrapChineseParagraphs: return L10n.text("去 PDF / 网页硬断行", en: "Unwrap Hard Line Breaks")
+        case .redactChinesePII: return L10n.text("文本一键隐私脱敏", en: "Mask Phone / Email / ID")
+        case .normalizeCJKSpacing: return L10n.text("规范中英数字间距", en: "Normalize CJK Spacing")
         case .trimWhitespace: return L10n.text("去除首尾空白", en: "Trim Whitespace")
         case .singleLine: return L10n.text("合并为单行", en: "Join Single Line")
         case .uppercase: return L10n.text("转为大写", en: "UPPERCASE")
@@ -32,6 +38,9 @@ enum TextTransformAction: String, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
+        case .unwrapChineseParagraphs: return "text.justify.left"
+        case .redactChinesePII: return "eye.slash"
+        case .normalizeCJKSpacing: return "textformat.abc"
         case .trimWhitespace: return "scissors"
         case .singleLine: return "text.line.first.and.arrowtriangle.forward"
         case .uppercase: return "textformat.size.larger"
@@ -53,6 +62,12 @@ struct ColorFormatItem: Identifiable, Equatable {
 enum TextTransformer {
     static func apply(_ action: TextTransformAction, to text: String) -> String? {
         switch action {
+        case .unwrapChineseParagraphs:
+            return unwrapParagraphs(text)
+        case .redactChinesePII:
+            return redactPII(text)
+        case .normalizeCJKSpacing:
+            return normalizeSpacing(text)
         case .trimWhitespace:
             return text.trimmingCharacters(in: .whitespacesAndNewlines)
         case .singleLine:
@@ -111,6 +126,9 @@ enum TextTransformer {
 
     static func availableActions(for text: String) -> [TextTransformAction] {
         var actions: [TextTransformAction] = [
+            .unwrapChineseParagraphs,
+            .redactChinesePII,
+            .normalizeCJKSpacing,
             .trimWhitespace,
             .singleLine,
             .uppercase,
@@ -124,6 +142,74 @@ enum TextTransformer {
             actions.append(.base64Decode)
         }
         return actions
+    }
+
+    private static let listLineRegex = try! NSRegularExpression(pattern: #"^(?:[-*•·]\s+|\d+[\.、\)]\s+|#{1,6}\s+)"#)
+    private static let mobileRegex = try! NSRegularExpression(pattern: #"(?<!\d)(1[3-9]\d)\d{4}(\d{4})(?!\d)"#)
+    private static let idCardRegex = try! NSRegularExpression(pattern: #"(?<!\d)(\d{4})\d{10}(\d{3}[\dXx])(?!\d)"#)
+    private static let emailRegex = try! NSRegularExpression(pattern: #"([A-Za-z0-9._%+-])([A-Za-z0-9._%+-]*)(@[A-Za-z0-9.-]+\.[A-Za-z]{2,})"#)
+    private static let cjkToLatRegex = try! NSRegularExpression(pattern: #"([\u4E00-\u9FFF])([A-Za-z0-9])"#)
+    private static let latToCjkRegex = try! NSRegularExpression(pattern: #"([A-Za-z0-9])([\u4E00-\u9FFF])"#)
+
+    /// 去除 PDF / 网页复制产生的句中硬断行，保留空行段落与列表条目。
+    static func unwrapParagraphs(_ text: String) -> String {
+        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
+        var out: [String] = []
+        var buffer = ""
+
+        func flushBuffer() {
+            let trimmed = buffer.trimmingCharacters(in: .whitespaces)
+            if !trimmed.isEmpty { out.append(trimmed) }
+            buffer = ""
+        }
+
+        for raw in lines {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty {
+                flushBuffer()
+                if out.last != "" { out.append("") }
+                continue
+            }
+            let ns = line as NSString
+            let isList = listLineRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) != nil
+            if isList {
+                flushBuffer()
+                out.append(line)
+                continue
+            }
+            if buffer.isEmpty {
+                buffer = line
+            } else {
+                let lastChar = buffer.last
+                let firstChar = line.first
+                let needsSpace = (lastChar?.isASCII == true && lastChar?.isLetter == true)
+                    || (firstChar?.isASCII == true && firstChar?.isLetter == true)
+                buffer += (needsSpace ? " " : "") + line
+            }
+        }
+        flushBuffer()
+        while out.last == "" { out.removeLast() }
+        return out.joined(separator: "\n")
+    }
+
+    /// 文本隐私一键脱敏：把手机号、18 位身份证与邮箱自动打星号，方便直接贴进工作群。
+    static func redactPII(_ text: String) -> String {
+        var result = text
+        let fullRange = { (s: String) in NSRange(location: 0, length: (s as NSString).length) }
+        result = idCardRegex.stringByReplacingMatches(in: result, range: fullRange(result), withTemplate: "$1**********$2")
+        result = mobileRegex.stringByReplacingMatches(in: result, range: fullRange(result), withTemplate: "$1****$2")
+        result = emailRegex.stringByReplacingMatches(in: result, range: fullRange(result), withTemplate: "$1***$3")
+        return result
+    }
+
+    /// 规范中英文/数字混排间距，并把全角空格收敛为标准半角空格。
+    static func normalizeSpacing(_ text: String) -> String {
+        var result = text.replacingOccurrences(of: "\u{3000}", with: " ")
+        let fullRange = { (s: String) in NSRange(location: 0, length: (s as NSString).length) }
+        result = cjkToLatRegex.stringByReplacingMatches(in: result, range: fullRange(result), withTemplate: "$1 $2")
+        result = latToCjkRegex.stringByReplacingMatches(in: result, range: fullRange(result), withTemplate: "$1 $2")
+        return result
     }
 
     private static let jsonValidLock = NSLock()
