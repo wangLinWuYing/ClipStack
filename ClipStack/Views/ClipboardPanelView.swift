@@ -242,6 +242,24 @@ struct ClipboardPanelView: View {
         }
     }
 
+    private func quickPill(_ title: String, icon: String? = nil, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let icon {
+                    Image(systemName: icon)
+                        .font(.system(size: 10))
+                }
+                Text(title)
+                    .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+            }
+            .foregroundStyle(active ? Color.white : Color.primary.opacity(0.78))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(active ? tint : Color.primary.opacity(0.06), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func suiteProjectBanner(_ projectName: String) -> some View {
         let matchedGroup = store.matchingSnippetGroup(for: projectName)
         let isFilteringGroup = matchedGroup != nil && selectedGroup == matchedGroup
@@ -250,9 +268,20 @@ struct ClipboardPanelView: View {
             Image(systemName: "folder.fill")
                 .font(.system(size: 11))
                 .foregroundStyle(tint)
-            Text(L10n.text("工作台：\(projectName)", en: "Workbench: \(projectName)"))
-                .font(.system(size: 11.5, weight: .medium))
-                .lineLimit(1)
+            Button {
+                LocalSuiteBridge.openWorkbench(projectName: projectName)
+            } label: {
+                HStack(spacing: 3) {
+                    Text(L10n.text("工作台：\(projectName)", en: "Workbench: \(projectName)"))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .lineLimit(1)
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .buttonStyle(.plain)
+            .help(L10n.text("在素序工作台打开此项目", en: "Open project in Personal Workbench"))
             Spacer()
             if let group = matchedGroup {
                 Button(isFilteringGroup
@@ -604,6 +633,36 @@ struct ClipboardPanelView: View {
                         .overlay(RoundedRectangle(cornerRadius: 10)
                             .strokeBorder(editing ? tint.opacity(0.7) : Color.primary.opacity(0.09)))
                 }
+            }
+            if quick {
+                HStack(spacing: 6) {
+                    let isAll = kind == nil && !favoritesOnly && selectedGroup == nil
+                    let isCards = selectedGroup == "常用信息卡"
+                    let isImages = kind == .image && !favoritesOnly && selectedGroup == nil
+                    let isFav = favoritesOnly && kind == nil && selectedGroup == nil
+                    quickPill(L10n.text("全部", en: "All"), active: isAll) {
+                        kind = nil; favoritesOnly = false; selectedGroup = nil
+                    }
+                    quickPill(L10n.text("信息卡", en: "Cards"), icon: "rectangle.stack.badge.person.crop", active: isCards) {
+                        kind = nil; favoritesOnly = false; selectedGroup = isCards ? nil : "常用信息卡"
+                    }
+                    quickPill(L10n.text("截图", en: "Images"), icon: "photo", active: isImages) {
+                        favoritesOnly = false; selectedGroup = nil; kind = isImages ? nil : .image
+                    }
+                    quickPill(L10n.text("收藏", en: "Pinned"), icon: "star.fill", active: isFav) {
+                        kind = nil; selectedGroup = nil; favoritesOnly = !isFav
+                    }
+                    Spacer()
+                    if isCards && store.results(search: "", kind: nil, favoritesOnly: false, sourceApp: nil, group: "常用信息卡").isEmpty {
+                        Button(L10n.text("+ 导入示例卡", en: "+ Starter Cards")) {
+                            _ = store.seedStarterInfoCards()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(tint)
+                    }
+                }
+                .padding(.top, 2)
             }
             if !quick {
                 HStack(spacing: 8) {

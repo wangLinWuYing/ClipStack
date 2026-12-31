@@ -1256,5 +1256,17 @@ final class ClipStackTests: XCTestCase {
         XCTAssertEqual(store.matchingSnippetGroup(for: "潮汐"), "潮汐邮局")
         XCTAssertNil(store.matchingSnippetGroup(for: "完全无关项目"))
         try? FileManager.default.removeItem(at: tempDir)
+
+        // Wave 14: Workbench deep-link & 0o600 widget snapshot
+        XCTAssertEqual(LocalSuiteBridge.workbenchURL(projectName: "潮汐邮局")?.scheme, "suworkbench")
+        XCTAssertEqual(LocalSuiteBridge.workbenchURL(projectName: nil)?.absoluteString, "suworkbench://home")
+
+        let snapDir = FileManager.default.temporaryDirectory.appendingPathComponent("cs-perm-\(UUID().uuidString)")
+        let snapFile = snapDir.appendingPathComponent("widget-snapshot.json")
+        defer { try? FileManager.default.removeItem(at: snapDir) }
+        WidgetSnapshot(updatedAt: Date(), totalCount: 0, items: []).save(to: snapFile)
+        let attrs = try? FileManager.default.attributesOfItem(atPath: snapFile.path)
+        let mode = (attrs?[.posixPermissions] as? NSNumber)?.intValue ?? 0
+        XCTAssertEqual(mode & 0o777, 0o600)
     }
 }

@@ -12,6 +12,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var cancellables: Set<AnyCancellable> = []
     private var suiteObservers: [NSObjectProtocol] = []
     private var pausedByFocus = false
+    private var didFinishLaunching = false
+    private var pendingCommands: [URLCommand] = []
+    private var launchedViaURL = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
@@ -23,10 +26,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         configureMenuBar()
         observeStatusUpdates()
         observeSuiteEvents()
+        if store.activeSuiteProjectName == nil, let hydrated = LocalSuiteBridge.readWorkbenchActiveProject() {
+            store.activeSuiteProjectName = hydrated
+        }
         snippetExpander.updateEnabled(store.enableSnippetExpansion)
         store.startMonitoring()
+        didFinishLaunching = true
+        if !pendingCommands.isEmpty {
+            let queued = pendingCommands
+            pendingCommands.removeAll()
+            for cmd in queued {
+                handle(cmd)
+            }
+            return
+        }
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, !self.launchedViaURL else { return }
             if !self.store.onboardingCompleted {
                 self.windows.showOnboarding()
             } else {
@@ -53,7 +68,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
             guard let command = URLCommand.parse(url) else { continue }
-            handle(command)
+            launchedViaURL = true
+            if didFinishLaunching {
+                handle(command)
+            } else {
+                pendingCommands.append(command)
+            }
         }
     }
 
