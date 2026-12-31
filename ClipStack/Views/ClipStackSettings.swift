@@ -343,6 +343,7 @@ struct ClipStackSettings: View {
                         Text(store.snippetSyncDirectoryURL.lastPathComponent)
                             .foregroundStyle(.secondary)
                             .help(store.snippetSyncDirectoryPath)
+                        Button("设为 iCloud 素序目录") { useICloudSuiteSyncDirectory() }
                         Button("选择文件夹…") { chooseSyncDirectory() }
                     }
                 }
@@ -465,6 +466,27 @@ struct ClipStackSettings: View {
                 Toggle(isOn: $store.autoPauseOnFocus) {
                     Text(L10n.text("专注期间自动静默", en: "Auto-Mute During Focus"))
                     Text(L10n.text("CalendarTodo 开启番茄钟时暂停监听，专注结束自动恢复。", en: "Pauses monitoring when CalendarTodo starts a Pomodoro and resumes on finish."))
+                }
+                HStack(spacing: 8) {
+                    Text(L10n.text("一键场景套餐：", en: "Scene Preset:")).font(.caption).foregroundStyle(.secondary)
+                    Button(L10n.text("写作者套餐", en: "Writer")) {
+                        store.autoPauseOnMeeting = true
+                        store.autoPauseOnFocus = false
+                        LocalSuiteBridge.postScenePreset("writer")
+                    }
+                    .controlSize(.small)
+                    Button(L10n.text("上班族套餐", en: "Office")) {
+                        store.autoPauseOnMeeting = true
+                        store.autoPauseOnFocus = true
+                        LocalSuiteBridge.postScenePreset("office")
+                    }
+                    .controlSize(.small)
+                    Button(L10n.text("安静单品", en: "Quiet")) {
+                        store.autoPauseOnMeeting = false
+                        store.autoPauseOnFocus = false
+                        LocalSuiteBridge.postScenePreset("quiet")
+                    }
+                    .controlSize(.small)
                 }
                 DisclosureGroup(L10n.text("自动化与 URL Scheme", en: "Automation & URL Schemes")) {
                     LabeledContent(L10n.text("打开 / 搜索", en: "Open / Search"), value: "clipstack://search?q=关键词")
@@ -622,6 +644,25 @@ struct ClipStackSettings: View {
             diskUsage = store.diskUsageBytes()
         } catch {
             backupMessage = "导入失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func useICloudSuiteSyncDirectory() {
+        let icloudRoot = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: icloudRoot.path) else {
+            backupMessage = L10n.text("本机未启用 iCloud 云盘，可点右侧选择任意云同步文件夹。", en: "iCloud Drive is not enabled on this Mac.")
+            return
+        }
+        let target = icloudRoot.appendingPathComponent("SuSuite/ClipStack-Cards", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+            store.snippetSyncDirectoryPath = target.path
+            store.enableSnippetSync = true
+            store.syncSnippetsNow()
+            backupMessage = L10n.text("已指向 iCloud 云盘 / SuSuite / ClipStack-Cards 并完成同步", en: "Synced to iCloud Drive / SuSuite / ClipStack-Cards")
+        } catch {
+            backupMessage = L10n.text("创建目录失败：\(error.localizedDescription)", en: "Failed: \(error.localizedDescription)")
         }
     }
 
