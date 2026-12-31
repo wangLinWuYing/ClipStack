@@ -2,11 +2,16 @@
 
 All notable changes to ClipStack are documented in this file.
 
-## [2.5.1] - 2027-01-01 (Upcoming / main)
+## [2.5.1] - 2027-01-01
 ### Added
-- **Workbench Project Context Sync (`project.activated`)**: Automatically surfaces a quiet Workbench project chip in Quick Paste & Library; 1-click jumps to matching info-card groups or filters related clips.
-- **One-Click「送墨写配图」in Image Editor**: Send an annotated/beautiﬁed PNG + offline OCR caption directly into MarkWrite via `markwrite://append`.
+- **Quick Panel (`⌥Space`) 1-Click Filter Strip**: Instant `全部 / 信息卡 / 截图 / 收藏` pills right under the search bar (with 1-click starter info-card seeding when empty).
+- **Workbench Project Context Sync (`project.activated` + `suworkbench://`)**: Cold-start hydration from Workbench's snapshot, clickable active-project chip jumping back to Personal Workbench, and 1-click matching info-card group jump.
+- **One-Click「送墨写配图」in Image Editor**: Send an annotated/beautified PNG + offline OCR caption directly into MarkWrite via `markwrite://append`.
 - **Three Everyday Chinese Prose Transforms**: Unwrap PDF hard line breaks (`unwrapParagraphs`), mask phone/ID/email/card PII (`redactPII`), and normalize CJK–Latin spacing (`normalizeSpacing`).
+
+### Fixed
+- **Cold-Launch Background URL Handling**: Background commands (`clipstack://pause`, `copy`, etc.) now queue until launch finishes without popping the Library window.
+- **POSIX Snapshot Hardening**: Enforced `0o700` directory and `0o600` file permissions on `widget-snapshot.json`.
 
 ### Changed
 - **Image Editor Polish**: Wider `880×580` canvas layout with `⌘Z` undo, `Esc` dismiss, and `↩` copy shortcuts.
