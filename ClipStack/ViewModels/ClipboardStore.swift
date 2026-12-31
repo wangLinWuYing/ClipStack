@@ -242,6 +242,8 @@ final class ClipboardStore: ObservableObject {
     }
     private var isApplyingRemoteAppearance = false
     @Published var pendingSearchQuery: String?
+    /// 当前从素序工作台（Personal Workbench）同步过来的活动项目名（仅内存态，不落盘）
+    @Published var activeSuiteProjectName: String?
     @Published var ignoreSensitivePasteboard: Bool {
         didSet {
             defaults.set(ignoreSensitivePasteboard, forKey: Self.ignoreSensitiveKey)
@@ -817,6 +819,19 @@ final class ClipboardStore: ObservableObject {
         }
         cachedSnippetGroups = sorted
         return sorted
+    }
+
+    func matchingSnippetGroup(for projectName: String) -> String? {
+        let target = projectName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !target.isEmpty else { return nil }
+        let groups = availableSnippetGroups()
+        if let exact = groups.first(where: { $0.lowercased() == target }) {
+            return exact
+        }
+        return groups.first { group in
+            let lower = group.lowercased()
+            return lower.contains(target) || target.contains(lower)
+        }
     }
 
     func playFeedbackSound(stackPop: Bool = false) {

@@ -253,6 +253,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         suiteObservers.append(presetObs)
+
+        let projectObs = DistributedNotificationCenter.default().addObserver(
+            forName: LocalSuiteBridge.projectActivatedNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let name = LocalSuiteBridge.projectName(fromActivatedUserInfo: note.userInfo) else { return }
+            Task { @MainActor [weak self] in
+                self?.store.activeSuiteProjectName = name
+            }
+        }
+        suiteObservers.append(projectObs)
     }
 
     @objc private func statusClick() {

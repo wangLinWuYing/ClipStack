@@ -50,6 +50,10 @@ struct ClipboardPanelView: View {
                 HStack(spacing: 0) {
                     VStack(spacing: 0) {
                         header(entries, index: index)
+                        if let activeProject = store.activeSuiteProjectName, !activeProject.isEmpty {
+                            Divider()
+                            suiteProjectBanner(activeProject)
+                        }
                         if store.isPaused {
                             Divider()
                             pausedBanner
@@ -76,6 +80,10 @@ struct ClipboardPanelView: View {
                     HStack(spacing: 0) {
                         VStack(spacing: 0) {
                             header(entries, index: index)
+                            if let activeProject = store.activeSuiteProjectName, !activeProject.isEmpty {
+                                Divider()
+                                suiteProjectBanner(activeProject)
+                            }
                             if store.isPaused {
                                 Divider()
                                 pausedBanner
@@ -232,6 +240,52 @@ struct ClipboardPanelView: View {
             try? await Task.sleep(for: .seconds(1.5))
             if !Task.isCancelled { copiedID = nil }
         }
+    }
+
+    private func suiteProjectBanner(_ projectName: String) -> some View {
+        let matchedGroup = store.matchingSnippetGroup(for: projectName)
+        let isFilteringGroup = matchedGroup != nil && selectedGroup == matchedGroup
+        let isSearchingProject = matchedGroup == nil && search == projectName
+        return HStack(spacing: 8) {
+            Image(systemName: "folder.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(tint)
+            Text(L10n.text("工作台：\(projectName)", en: "Workbench: \(projectName)"))
+                .font(.system(size: 11.5, weight: .medium))
+                .lineLimit(1)
+            Spacer()
+            if let group = matchedGroup {
+                Button(isFilteringGroup
+                       ? L10n.text("取消分组筛选", en: "Clear Group")
+                       : L10n.text("看「\(group)」分组", en: "Group: \(group)")) {
+                    selectedGroup = isFilteringGroup ? nil : group
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(tint)
+            } else {
+                Button(isSearchingProject
+                       ? L10n.text("清空筛选", en: "Clear")
+                       : L10n.text("筛相关素材", en: "Filter")) {
+                    search = isSearchingProject ? "" : projectName
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(tint)
+            }
+            Button {
+                store.activeSuiteProjectName = nil
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .help(L10n.text("隐藏工作台项目提示", en: "Dismiss Workbench project context"))
+        }
+        .padding(.horizontal, quick ? 20 : 16)
+        .padding(.vertical, 6)
+        .background(tint.opacity(0.08))
     }
 
     private var pausedBanner: some View {

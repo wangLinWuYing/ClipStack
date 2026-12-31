@@ -1235,4 +1235,26 @@ final class ClipStackTests: XCTestCase {
         let spaced = TextTransformer.normalizeSpacing("在Mac上写2026年方案")
         XCTAssertEqual(spaced, "在 Mac 上写 2026 年方案")
     }
+
+    @MainActor
+    func testSuiteProjectActivatedMatchingSnippetGroup() {
+        XCTAssertEqual(
+            LocalSuiteBridge.projectName(fromActivatedUserInfo: ["projectName": "  潮汐邮局  "]),
+            "潮汐邮局"
+        )
+        XCTAssertNil(LocalSuiteBridge.projectName(fromActivatedUserInfo: ["projectName": "   "]))
+
+        let suite = "com.clipstack.test.project.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("cs-proj-\(UUID().uuidString)")
+        let store = ClipboardStore(storage: ClipboardStorage(directory: tempDir), defaults: defaults, migrateLegacy: false)
+        _ = store.saveExternalSnippet(text: "潮汐邮局角色设定", alias: "设定", group: "潮汐邮局")
+        XCTAssertEqual(store.matchingSnippetGroup(for: "潮汐邮局"), "潮汐邮局")
+        XCTAssertEqual(store.matchingSnippetGroup(for: "潮汐"), "潮汐邮局")
+        XCTAssertNil(store.matchingSnippetGroup(for: "完全无关项目"))
+        try? FileManager.default.removeItem(at: tempDir)
+    }
 }
