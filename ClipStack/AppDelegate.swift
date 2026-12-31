@@ -228,6 +228,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         suiteObservers.append(themeObs)
+
+        let presetObs = DistributedNotificationCenter.default().addObserver(
+            forName: LocalSuiteBridge.presetAppliedNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let mode = (note.userInfo?["mode"] as? String)?.lowercased()
+            Task { @MainActor [weak self] in
+                guard let self, let mode else { return }
+                switch mode {
+                case "writer":
+                    self.store.autoPauseOnMeeting = true
+                    self.store.autoPauseOnFocus = false
+                case "office":
+                    self.store.autoPauseOnMeeting = true
+                    self.store.autoPauseOnFocus = true
+                case "quiet":
+                    self.store.autoPauseOnMeeting = false
+                    self.store.autoPauseOnFocus = false
+                default:
+                    break
+                }
+            }
+        }
+        suiteObservers.append(presetObs)
     }
 
     @objc private func statusClick() {

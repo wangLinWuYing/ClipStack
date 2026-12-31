@@ -28,6 +28,7 @@ struct ClipboardPanelView: View {
     @State private var showActionPalette = false
     @State private var copiedID: UUID?
     @State private var canPaste = false
+    @AppStorage("clipstack.libraryGridMode") private var gridMode = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var tint: Color { store.accentPalette.tintColor(quick: quick) }
@@ -348,6 +349,16 @@ struct ClipboardPanelView: View {
                     Text(L10n.text("剪贴板历史", en: "Clipboard History")).font(.system(size: 21, weight: .bold))
                     Spacer()
                     Button {
+                        gridMode.toggle()
+                    } label: {
+                        Image(systemName: gridMode ? "list.bullet" : "square.grid.2x2")
+                            .foregroundStyle(gridMode ? tint : .secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.system(size: 14.5))
+                    .help(gridMode ? L10n.text("切换为列表视图", en: "Switch to List View") : L10n.text("切换为卡片流视图", en: "Switch to Card Grid View"))
+
+                    Button {
                         if multiSelectMode {
                             clearMultiSelection()
                         } else {
@@ -640,7 +651,15 @@ struct ClipboardPanelView: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
-                    if !quick && search.isEmpty {
+                    if !quick && gridMode {
+                        let cols = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+                        LazyVGrid(columns: cols, spacing: 8) {
+                            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                                cardView(entry: entry, index: index, entries: entries, selected: selected)
+                            }
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                    } else if !quick && search.isEmpty {
                         let groups = ClipboardStore.groupedByTime(entries)
                         LazyVStack(alignment: .leading, spacing: 2) {
                             ForEach(groups, id: \.group) { section in
@@ -672,6 +691,37 @@ struct ClipboardPanelView: View {
                     }
                 }
             }
+        }
+    }
+
+    private func cardView(entry: ClipboardEntry, index: Int, entries: [ClipboardEntry], selected: ClipboardEntry?) -> some View {
+        let isMultiChecked = multiSelectedIDs.contains(entry.id)
+        return GridHistoryCard(
+            entry: entry,
+            selected: selected?.id == entry.id || isMultiChecked,
+            tint: tint
+        )
+        .id(entry.id)
+        .onDrag { entry.itemProvider(storage: store.storage) }
+        .onTapGesture(count: 2) { paste(entry, false) }
+        .onTapGesture {
+            handleRowTap(entry: entry, index: index, entries: entries)
+        }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { selectedID = entry.id }
+        .contextMenu {
+            Button(L10n.text("复制", en: "Copy")) { copy(entry) }
+            Button(L10n.text("粘贴", en: "Paste")) { paste(entry, false) }
+            Button(L10n.text("纯文本粘贴（⇧↩）", en: "Paste Plain Text (⇧↩)")) { paste(entry, true) }
+            if !entry.isLocked {
+                Button(L10n.text("贴在屏幕上（置顶浮窗）", en: "Pin to Screen (Floating)")) {
+                    PinWindowController.shared.pin(entry, storage: store.storage) {
+                        store.copy(entry)
+                    }
+                }
+            }
+            Divider()
+            Button(L10n.text("删除", en: "Delete"), role: .destructive) { store.delete(entry) }
         }
     }
 
@@ -1183,6 +1233,64 @@ private struct HistoryRow: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: selected)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(String(entry.detailText.prefix(400)))
+    }
+}
+
+private struct GridHistoryCard: View {
+    let entry: ClipboardEntry
+    let selected: Bool
+    let tint: Color
+    @State private var hovered = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                EntryIcon(entry: entry, size: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.sourceApp ?? entry.kind.title)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Text(entry.createdAt, format: .relative(presentation: .numeric, unitsStyle: .abbreviated))
+                        .font(.system(size: 10))
+                        .foregroundStyle(.tertiary)
+                }
+                Spacer(minLength: 0)
+                if entry.isFavorite {
+                    Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.orange)
+                }
+                if entry.isLocked {
+                    Image(systemName: "lock.fill").font(.system(size: 10)).foregroundStyle(tint)
+                }
+            }
+
+            if let alias = entry.alias, !alias.isEmpty {
+                Text("#\(alias)")
+                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .padding(.horizontal, 6).padding(.vertical, 1.5)
+                    .background(tint.opacity(0.14), in: Capsule())
+                    .foregroundStyle(tint)
+            }
+
+            Text(verbatim: String(entry.preview.prefix(120)))
+                .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, minHeight: 46, alignment: .topLeading)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(selected ? tint.opacity(0.14) : Color.primary.opacity(hovered ? 0.065 : 0.035))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(selected ? tint.opacity(0.5) : Color.primary.opacity(0.08), lineWidth: 1)
+        }
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
         .help(String(entry.detailText.prefix(400)))
     }
 }

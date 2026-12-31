@@ -70,6 +70,17 @@ enum LocalSuiteBridge {
     static let focusStartedNotification = Notification.Name("com.wanglinwuying.suite.focus.started")
     static let focusEndedNotification = Notification.Name("com.wanglinwuying.suite.focus.ended")
     static let appearanceChangedNotification = Notification.Name("com.wanglinwuying.suite.appearance.changed")
+    static let presetAppliedNotification = Notification.Name("com.wanglinwuying.suite.preset.applied")
+
+    static func postScenePreset(_ mode: String) {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        DistributedNotificationCenter.default().postNotificationName(
+            presetAppliedNotification,
+            object: nil,
+            userInfo: ["mode": mode, "source": "ClipStack"],
+            deliverImmediately: true
+        )
+    }
 
     static func postAppearanceChanged(mode: AppThemeMode) {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
