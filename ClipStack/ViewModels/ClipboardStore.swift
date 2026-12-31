@@ -1424,6 +1424,40 @@ final class ClipboardStore: ObservableObject {
         publishWidgetSnapshot()
     }
 
+    /// Expands user-friendly Chinese & English dynamic variables inside info cards (`{今天}`, `{明天}`, `{星期}`, `{时间}`, `{剪贴板}`).
+    static func resolveSnippetVariables(
+        _ text: String,
+        now: Date = Date(),
+        clipboardText: String? = nil,
+        calendar: Calendar = .current
+    ) -> String {
+        guard text.contains("{") else { return text }
+        let df = DateFormatter()
+        df.calendar = calendar
+        df.timeZone = calendar.timeZone
+        df.dateFormat = "yyyy-MM-dd"
+        let today = df.string(from: now)
+        let tomorrowDate = calendar.date(byAdding: .day, value: 1, to: now) ?? now
+        let tomorrow = df.string(from: tomorrowDate)
+        df.dateFormat = "HH:mm"
+        let timeStr = df.string(from: now)
+        let weekdayNames = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"]
+        let wdIndex = max(1, min(7, calendar.component(.weekday, from: now))) - 1
+        let weekday = weekdayNames[wdIndex]
+        let clip = clipboardText ?? (NSPasteboard.general.string(forType: .string) ?? "")
+
+        return text
+            .replacingOccurrences(of: "{今天}", with: today)
+            .replacingOccurrences(of: "{today}", with: today)
+            .replacingOccurrences(of: "{明天}", with: tomorrow)
+            .replacingOccurrences(of: "{tomorrow}", with: tomorrow)
+            .replacingOccurrences(of: "{星期}", with: weekday)
+            .replacingOccurrences(of: "{时间}", with: timeStr)
+            .replacingOccurrences(of: "{time}", with: timeStr)
+            .replacingOccurrences(of: "{剪贴板}", with: clip)
+            .replacingOccurrences(of: "{clipboard}", with: clip)
+    }
+
     /// Seeds 4 everyday starter info cards (address, invoice, email sign-off, today's date) without duplicating existing aliases.
     @discardableResult
     func seedStarterInfoCards() -> Int {

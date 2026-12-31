@@ -252,6 +252,133 @@ enum ImageEditorEngine {
         return NSImage(cgImage: outCG, size: image.size)
     }
 
+    /// Draws a crisp vermilion directional arrow from `normalizedStart` to `normalizedEnd` (top-left origin, 0...1).
+    static func applyArrow(
+        to image: NSImage,
+        normalizedStart: CGPoint,
+        normalizedEnd: CGPoint,
+        strokeColor: NSColor = NSColor(calibratedRed: 0.784, green: 0.235, blue: 0.180, alpha: 0.96)
+    ) -> NSImage? {
+        guard let cgImage = cgImage(from: image) else { return nil }
+        let w = cgImage.width
+        let h = cgImage.height
+        guard w > 0, h > 0 else { return nil }
+
+        let p1 = CGPoint(x: min(max(0, normalizedStart.x), 1) * CGFloat(w),
+                         y: (1.0 - min(max(0, normalizedStart.y), 1)) * CGFloat(h))
+        let p2 = CGPoint(x: min(max(0, normalizedEnd.x), 1) * CGFloat(w),
+                         y: (1.0 - min(max(0, normalizedEnd.y), 1)) * CGFloat(h))
+        let dx = p2.x - p1.x
+        let dy = p2.y - p1.y
+        let length = hypot(dx, dy)
+        guard length >= 8 else { return nil }
+
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: w,
+            pixelsHigh: h,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else { return nil }
+        rep.size = NSSize(width: w, height: h)
+
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.current = ctx
+        ctx.cgContext.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        let lineWidth = max(4, min(11, min(CGFloat(w), CGFloat(h)) * 0.008))
+        let headLen = max(18, lineWidth * 3.4)
+        let angle = atan2(dy, dx)
+        let shaftEnd = CGPoint(x: p2.x - cos(angle) * headLen * 0.65, y: p2.y - sin(angle) * headLen * 0.65)
+
+        let shaft = NSBezierPath()
+        shaft.move(to: p1)
+        shaft.line(to: shaftEnd)
+        shaft.lineWidth = lineWidth
+        shaft.lineCapStyle = .round
+        strokeColor.setStroke()
+        shaft.stroke()
+
+        let head = NSBezierPath()
+        head.move(to: p2)
+        head.line(to: CGPoint(x: p2.x - headLen * cos(angle - .pi / 6), y: p2.y - headLen * sin(angle - .pi / 6)))
+        head.line(to: CGPoint(x: p2.x - headLen * cos(angle + .pi / 6), y: p2.y - headLen * sin(angle + .pi / 6)))
+        head.close()
+        strokeColor.setFill()
+        head.fill()
+
+        guard let outCG = rep.cgImage else { return nil }
+        return NSImage(cgImage: outCG, size: image.size)
+    }
+
+    /// Stamps a crisp vermilion text callout pill at `normalizedPoint` (top-left origin, 0...1).
+    static func applyTextCallout(
+        to image: NSImage,
+        normalizedPoint: CGPoint,
+        text: String,
+        fillColor: NSColor = NSColor(calibratedRed: 0.784, green: 0.235, blue: 0.180, alpha: 0.96)
+    ) -> NSImage? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let cgImage = cgImage(from: image) else { return nil }
+        let w = cgImage.width
+        let h = cgImage.height
+        guard w > 0, h > 0 else { return nil }
+
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: w,
+            pixelsHigh: h,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else { return nil }
+        rep.size = NSSize(width: w, height: h)
+
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.current = ctx
+        ctx.cgContext.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        let fontSize = max(18, min(42, min(CGFloat(w), CGFloat(h)) * 0.032))
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
+            .foregroundColor: NSColor.white
+        ]
+        let nsText = NSString(string: String(trimmed.prefix(40)))
+        let textSize = nsText.size(withAttributes: attrs)
+        let padX = fontSize * 0.65
+        let padY = fontSize * 0.34
+        let pillW = textSize.width + padX * 2
+        let pillH = textSize.height + padY * 2
+
+        let cx = min(max(0.05, normalizedPoint.x), 0.95) * CGFloat(w)
+        let cy = (1.0 - min(max(0.05, normalizedPoint.y), 0.95)) * CGFloat(h)
+        let pillX = min(max(8, cx - pillW / 2), max(8, CGFloat(w) - pillW - 8))
+        let pillY = min(max(8, cy - pillH / 2), max(8, CGFloat(h) - pillH - 8))
+        let pillRect = NSRect(x: pillX, y: pillY, width: pillW, height: pillH)
+
+        NSColor.white.withAlphaComponent(0.92).setFill()
+        NSBezierPath(roundedRect: pillRect.insetBy(dx: -2, dy: -2), xRadius: pillH / 2 + 2, yRadius: pillH / 2 + 2).fill()
+        fillColor.setFill()
+        NSBezierPath(roundedRect: pillRect, xRadius: pillH / 2, yRadius: pillH / 2).fill()
+        nsText.draw(at: NSPoint(x: pillRect.minX + padX, y: pillRect.minY + padY), withAttributes: attrs)
+
+        guard let outCG = rep.cgImage else { return nil }
+        return NSImage(cgImage: outCG, size: image.size)
+    }
+
     /// Crops `image` to `normalizedRect` (top-left origin, 0...1 coordinates).
     static func crop(image: NSImage, normalizedRect: CGRect) -> NSImage? {
         guard let cgImage = cgImage(from: image) else { return nil }

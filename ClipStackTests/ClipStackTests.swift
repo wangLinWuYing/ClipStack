@@ -1128,6 +1128,35 @@ final class ClipStackTests: XCTestCase {
         let badged = ImageEditorEngine.applyStepBadge(to: base, normalizedPoint: CGPoint(x: 0.4, y: 0.5), stepNumber: 1)
         XCTAssertNotNil(badged)
         XCTAssertEqual(badged?.size, base.size)
+
+        let arrowed = ImageEditorEngine.applyArrow(
+            to: base,
+            normalizedStart: CGPoint(x: 0.2, y: 0.3),
+            normalizedEnd: CGPoint(x: 0.8, y: 0.7)
+        )
+        XCTAssertNotNil(arrowed)
+        XCTAssertEqual(arrowed?.size, base.size)
+
+        let callout = ImageEditorEngine.applyTextCallout(
+            to: base,
+            normalizedPoint: CGPoint(x: 0.5, y: 0.5),
+            text: "重点核对"
+        )
+        XCTAssertNotNil(callout)
+        XCTAssertEqual(callout?.size, base.size)
+
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let sampleDate = cal.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 9, minute: 30))!
+        let expanded = ClipboardStore.resolveSnippetVariables(
+            "日期：{今天}（{星期}）{时间} · 引用：{剪贴板}",
+            now: sampleDate,
+            clipboardText: "方案定稿",
+            calendar: cal
+        )
+        XCTAssertTrue(expanded.contains("2026-12-31"))
+        XCTAssertTrue(expanded.contains("09:30"))
+        XCTAssertTrue(expanded.contains("方案定稿"))
     }
 
     @MainActor

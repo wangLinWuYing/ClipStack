@@ -5,18 +5,22 @@ enum ImageEditTool: String, CaseIterable, Identifiable {
     case mosaic
     case blur
     case annotate
+    case arrow
     case stepBadge
+    case textCallout
     case crop
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .mosaic: return L10n.text("马赛克打码", en: "Mosaic")
-        case .blur: return L10n.text("高斯模糊", en: "Blur")
-        case .annotate: return L10n.text("红框标注", en: "Highlight")
-        case .stepBadge: return L10n.text("序号标注", en: "Steps ①②")
-        case .crop: return L10n.text("快速裁剪", en: "Crop")
+        case .mosaic: return L10n.text("打码", en: "Mosaic")
+        case .blur: return L10n.text("模糊", en: "Blur")
+        case .annotate: return L10n.text("红框", en: "Box")
+        case .arrow: return L10n.text("箭头", en: "Arrow")
+        case .stepBadge: return L10n.text("序号①②", en: "Steps")
+        case .textCallout: return L10n.text("文字标", en: "Label")
+        case .crop: return L10n.text("裁剪", en: "Crop")
         }
     }
 
@@ -25,7 +29,9 @@ enum ImageEditTool: String, CaseIterable, Identifiable {
         case .mosaic: return "square.grid.3x3.fill"
         case .blur: return "drop.halffull"
         case .annotate: return "rectangle.dashed"
+        case .arrow: return "arrow.up.right"
         case .stepBadge: return "1.circle.fill"
+        case .textCallout: return "text.bubble.fill"
         case .crop: return "crop"
         }
     }
@@ -42,6 +48,7 @@ struct ImageEditorSheet: View {
     @State private var stepHistory: [Int] = []
     @State private var nextStepNumber: Int = 1
     @State private var tool: ImageEditTool = .mosaic
+    @State private var calloutText: String = "重点"
     @State private var dragStart: CGPoint?
     @State private var dragCurrent: CGPoint?
 
@@ -64,7 +71,7 @@ struct ImageEditorSheet: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 440)
+                .frame(width: 490)
 
                 Spacer()
 
@@ -174,6 +181,32 @@ struct ImageEditorSheet: View {
                                             nextStepNumber += 1
                                         }
                                     }
+                                } else if tool == .textCallout {
+                                    if fitRect.width > 0, fitRect.height > 0, fitRect.contains(value.location) {
+                                        let normPt = CGPoint(
+                                            x: (value.location.x - fitRect.minX) / fitRect.width,
+                                            y: (value.location.y - fitRect.minY) / fitRect.height
+                                        )
+                                        if let stamped = ImageEditorEngine.applyTextCallout(to: currentImage, normalizedPoint: normPt, text: calloutText) {
+                                            history.append(currentImage)
+                                            stepHistory.append(nextStepNumber)
+                                            currentImage = stamped
+                                        }
+                                    }
+                                } else if tool == .arrow, let start = dragStart, fitRect.width > 0, fitRect.height > 0 {
+                                    let normStart = CGPoint(
+                                        x: (start.x - fitRect.minX) / fitRect.width,
+                                        y: (start.y - fitRect.minY) / fitRect.height
+                                    )
+                                    let normEnd = CGPoint(
+                                        x: (value.location.x - fitRect.minX) / fitRect.width,
+                                        y: (value.location.y - fitRect.minY) / fitRect.height
+                                    )
+                                    if let arrowed = ImageEditorEngine.applyArrow(to: currentImage, normalizedStart: normStart, normalizedEnd: normEnd) {
+                                        history.append(currentImage)
+                                        stepHistory.append(nextStepNumber)
+                                        currentImage = arrowed
+                                    }
                                 } else if let rect = currentSelectionRect(clampedTo: fitRect),
                                    fitRect.width > 0, fitRect.height > 0 {
                                     let normalized = CGRect(
@@ -196,9 +229,15 @@ struct ImageEditorSheet: View {
             Divider()
 
             HStack(spacing: 12) {
-                Text(L10n.text("在图片上直接拖动框选区域以应用「\(tool.title)」", en: "Drag directly on the image to apply \(tool.title)"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if tool == .textCallout {
+                    TextField(L10n.text("输入批注文字后点击图片贴上", en: "Enter label text, then click image"), text: $calloutText)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 220)
+                } else {
+                    Text(L10n.text("在图片上直接拖动或点击以应用「\(tool.title)」", en: "Drag or click directly on the image to apply \(tool.title)"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button(L10n.text("取消", en: "Cancel")) { dismiss() }
                 Button(L10n.text("复制图片", en: "Copy Image")) {
@@ -228,7 +267,7 @@ struct ImageEditorSheet: View {
             updated = ImageEditorEngine.applyGaussianBlur(to: currentImage, normalizedRect: normalizedRect, radius: 14)
         case .annotate:
             updated = ImageEditorEngine.applyHighlightBox(to: currentImage, normalizedRect: normalizedRect)
-        case .stepBadge:
+        case .arrow, .stepBadge, .textCallout:
             updated = nil
         case .crop:
             updated = ImageEditorEngine.crop(image: currentImage, normalizedRect: normalizedRect)
