@@ -141,6 +141,52 @@ enum ImageEditorEngine {
         }
     }
 
+    /// Draws a crisp vermilion rounded focus box inside `normalizedRect` (top-left origin, 0...1 coordinates).
+    static func applyHighlightBox(
+        to image: NSImage,
+        normalizedRect: CGRect,
+        strokeColor: NSColor = NSColor(calibratedRed: 0.784, green: 0.235, blue: 0.180, alpha: 1)
+    ) -> NSImage? {
+        guard let cgImage = cgImage(from: image) else { return nil }
+        let clamped = clampNormalized(normalizedRect)
+        guard clamped.width > 0.005, clamped.height > 0.005 else { return nil }
+
+        let w = cgImage.width
+        let h = cgImage.height
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        let boxRect = CGRect(
+            x: clamped.minX * CGFloat(w),
+            y: (1.0 - clamped.maxY) * CGFloat(h),
+            width: clamped.width * CGFloat(w),
+            height: clamped.height * CGFloat(h)
+        )
+        let lineWidth = max(3, min(CGFloat(w), CGFloat(h)) * 0.0055)
+        let corner = min(10, min(boxRect.width, boxRect.height) * 0.18)
+        let path = CGPath(roundedRect: boxRect, cornerWidth: corner, cornerHeight: corner, transform: nil)
+
+        ctx.saveGState()
+        ctx.setStrokeColor(strokeColor.cgColor)
+        ctx.setLineWidth(lineWidth)
+        ctx.addPath(path)
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        guard let outputCG = ctx.makeImage() else { return nil }
+        return NSImage(cgImage: outputCG, size: image.size)
+    }
+
     /// Crops `image` to `normalizedRect` (top-left origin, 0...1 coordinates).
     static func crop(image: NSImage, normalizedRect: CGRect) -> NSImage? {
         guard let cgImage = cgImage(from: image) else { return nil }

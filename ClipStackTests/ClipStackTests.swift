@@ -1120,6 +1120,10 @@ final class ClipStackTests: XCTestCase {
                 XCTAssertGreaterThan(output.size.height, base.size.height)
             }
         }
+
+        let annotated = ImageEditorEngine.applyHighlightBox(to: base, normalizedRect: CGRect(x: 0.15, y: 0.2, width: 0.5, height: 0.4))
+        XCTAssertNotNil(annotated)
+        XCTAssertEqual(annotated?.size, base.size)
     }
 
     @MainActor

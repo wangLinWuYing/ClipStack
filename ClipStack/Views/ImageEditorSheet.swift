@@ -4,6 +4,7 @@ import SwiftUI
 enum ImageEditTool: String, CaseIterable, Identifiable {
     case mosaic
     case blur
+    case annotate
     case crop
 
     var id: String { rawValue }
@@ -12,6 +13,7 @@ enum ImageEditTool: String, CaseIterable, Identifiable {
         switch self {
         case .mosaic: return L10n.text("马赛克打码", en: "Mosaic")
         case .blur: return L10n.text("高斯模糊", en: "Blur")
+        case .annotate: return L10n.text("红框标注", en: "Highlight")
         case .crop: return L10n.text("快速裁剪", en: "Crop")
         }
     }
@@ -20,6 +22,7 @@ enum ImageEditTool: String, CaseIterable, Identifiable {
         switch self {
         case .mosaic: return "square.grid.3x3.fill"
         case .blur: return "drop.halffull"
+        case .annotate: return "rectangle.dashed"
         case .crop: return "crop"
         }
     }
@@ -56,7 +59,7 @@ struct ImageEditorSheet: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 280)
+                .frame(width: 360)
 
                 Spacer()
 
@@ -198,6 +201,8 @@ struct ImageEditorSheet: View {
             updated = ImageEditorEngine.applyMosaic(to: currentImage, normalizedRect: normalizedRect, blockScale: block)
         case .blur:
             updated = ImageEditorEngine.applyGaussianBlur(to: currentImage, normalizedRect: normalizedRect, radius: 14)
+        case .annotate:
+            updated = ImageEditorEngine.applyHighlightBox(to: currentImage, normalizedRect: normalizedRect)
         case .crop:
             updated = ImageEditorEngine.crop(image: currentImage, normalizedRect: normalizedRect)
         }
