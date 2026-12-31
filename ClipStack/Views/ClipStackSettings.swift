@@ -359,6 +359,21 @@ struct ClipStackSettings: View {
             }
 
             Section(L10n.text("常用信息卡自动展开（默认关闭）", en: "Info Card Auto-Expand (Off by Default)")) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L10n.text("新手信息卡模板", en: "Starter Info Cards"))
+                        Text(L10n.text("一键导入地址、发票抬头、落款、今日日期 4 张常用信息卡示例，随时可编辑。", en: "Seeds 4 sample info cards (address, invoice, sign-off, today's date)."))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(L10n.text("导入示例卡", en: "Import Samples")) {
+                        let count = store.seedStarterInfoCards()
+                        backupMessage = count > 0
+                            ? L10n.text("已导入 \(count) 张常用信息卡", en: "Imported \(count) starter cards")
+                            : L10n.text("示例信息卡已存在", en: "Starter cards already imported")
+                    }
+                }
                 Toggle(isOn: $store.enableSnippetExpansion) {
                     Label(L10n.text("输入触发词自动填入常用信息卡", en: "Auto-Expand Info Cards Inline"), systemImage: "text.badge.checkmark")
                     Text(L10n.text("需开启辅助功能权限。在任意应用输入「\(store.snippetTriggerPrefix)别名」后按空格或 Tab 自动替换（适合常用地址、发票抬头与高频回复）。", en: "Requires Accessibility. Type '\(store.snippetTriggerPrefix)alias' + Space/Tab in any app to expand inline."))

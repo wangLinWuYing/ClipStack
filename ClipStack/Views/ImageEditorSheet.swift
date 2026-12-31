@@ -5,6 +5,7 @@ enum ImageEditTool: String, CaseIterable, Identifiable {
     case mosaic
     case blur
     case annotate
+    case stepBadge
     case crop
 
     var id: String { rawValue }
@@ -14,6 +15,7 @@ enum ImageEditTool: String, CaseIterable, Identifiable {
         case .mosaic: return L10n.text("马赛克打码", en: "Mosaic")
         case .blur: return L10n.text("高斯模糊", en: "Blur")
         case .annotate: return L10n.text("红框标注", en: "Highlight")
+        case .stepBadge: return L10n.text("序号标注", en: "Steps ①②")
         case .crop: return L10n.text("快速裁剪", en: "Crop")
         }
     }
@@ -23,6 +25,7 @@ enum ImageEditTool: String, CaseIterable, Identifiable {
         case .mosaic: return "square.grid.3x3.fill"
         case .blur: return "drop.halffull"
         case .annotate: return "rectangle.dashed"
+        case .stepBadge: return "1.circle.fill"
         case .crop: return "crop"
         }
     }
@@ -36,6 +39,8 @@ struct ImageEditorSheet: View {
 
     @State private var currentImage: NSImage
     @State private var history: [NSImage] = []
+    @State private var stepHistory: [Int] = []
+    @State private var nextStepNumber: Int = 1
     @State private var tool: ImageEditTool = .mosaic
     @State private var dragStart: CGPoint?
     @State private var dragCurrent: CGPoint?
@@ -59,13 +64,16 @@ struct ImageEditorSheet: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 360)
+                .frame(width: 440)
 
                 Spacer()
 
                 Button {
                     if let prev = history.popLast() {
                         currentImage = prev
+                        if let prevStep = stepHistory.popLast() {
+                            nextStepNumber = prevStep
+                        }
                     }
                 } label: {
                     Label(L10n.text("撤销", en: "Undo"), systemImage: "arrow.uturn.backward")
@@ -74,6 +82,8 @@ struct ImageEditorSheet: View {
 
                 Button(L10n.text("还原原图", en: "Reset")) {
                     history.removeAll()
+                    stepHistory.removeAll()
+                    nextStepNumber = 1
                     currentImage = originalImage
                 }
                 .disabled(history.isEmpty)
@@ -92,6 +102,7 @@ struct ImageEditorSheet: View {
                     Button {
                         if let beautified = ImageEditorEngine.beautify(image: currentImage, preset: preset) {
                             history.append(currentImage)
+                            stepHistory.append(nextStepNumber)
                             currentImage = beautified
                         }
                     } label: {
@@ -143,13 +154,27 @@ struct ImageEditorSheet: View {
                     }
                     .contentShape(Rectangle())
                     .gesture(
-                        DragGesture(minimumDistance: 4)
+                        DragGesture(minimumDistance: 0)
                             .onChanged { value in
+                                guard tool != .stepBadge else { return }
                                 if dragStart == nil { dragStart = value.startLocation }
                                 dragCurrent = value.location
                             }
-                            .onEnded { _ in
-                                if let rect = currentSelectionRect(clampedTo: fitRect),
+                            .onEnded { value in
+                                if tool == .stepBadge {
+                                    if fitRect.width > 0, fitRect.height > 0, fitRect.contains(value.location) {
+                                        let normPt = CGPoint(
+                                            x: (value.location.x - fitRect.minX) / fitRect.width,
+                                            y: (value.location.y - fitRect.minY) / fitRect.height
+                                        )
+                                        if let stamped = ImageEditorEngine.applyStepBadge(to: currentImage, normalizedPoint: normPt, stepNumber: nextStepNumber) {
+                                            history.append(currentImage)
+                                            stepHistory.append(nextStepNumber)
+                                            currentImage = stamped
+                                            nextStepNumber += 1
+                                        }
+                                    }
+                                } else if let rect = currentSelectionRect(clampedTo: fitRect),
                                    fitRect.width > 0, fitRect.height > 0 {
                                     let normalized = CGRect(
                                         x: (rect.minX - fitRect.minX) / fitRect.width,
@@ -203,11 +228,14 @@ struct ImageEditorSheet: View {
             updated = ImageEditorEngine.applyGaussianBlur(to: currentImage, normalizedRect: normalizedRect, radius: 14)
         case .annotate:
             updated = ImageEditorEngine.applyHighlightBox(to: currentImage, normalizedRect: normalizedRect)
+        case .stepBadge:
+            updated = nil
         case .crop:
             updated = ImageEditorEngine.crop(image: currentImage, normalizedRect: normalizedRect)
         }
         if let updated {
             history.append(currentImage)
+            stepHistory.append(nextStepNumber)
             currentImage = updated
         }
     }

@@ -187,6 +187,71 @@ enum ImageEditorEngine {
         return NSImage(cgImage: outputCG, size: image.size)
     }
 
+    /// Stamps a crisp vermilion numbered step circle (`1`, `2`, `3`...) at `normalizedPoint` (top-left origin, 0...1).
+    static func applyStepBadge(
+        to image: NSImage,
+        normalizedPoint: CGPoint,
+        stepNumber: Int,
+        fillColor: NSColor = NSColor(calibratedRed: 0.784, green: 0.235, blue: 0.180, alpha: 1)
+    ) -> NSImage? {
+        guard let cgImage = cgImage(from: image), stepNumber > 0 else { return nil }
+        let w = cgImage.width
+        let h = cgImage.height
+        guard w > 0, h > 0 else { return nil }
+
+        guard let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: w,
+            pixelsHigh: h,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ) else { return nil }
+        rep.size = NSSize(width: w, height: h)
+
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
+        NSGraphicsContext.current = ctx
+
+        let cg = ctx.cgContext
+        cg.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+
+        let clampedX = min(max(0.02, normalizedPoint.x), 0.98)
+        let clampedY = min(max(0.02, normalizedPoint.y), 0.98)
+        let cx = clampedX * CGFloat(w)
+        let cy = (1.0 - clampedY) * CGFloat(h)
+        let diameter = max(28, min(68, min(CGFloat(w), CGFloat(h)) * 0.068))
+        let circleRect = NSRect(x: cx - diameter / 2, y: cy - diameter / 2, width: diameter, height: diameter)
+
+        // Subtle white ring halo for crisp readability over dark & light screenshots
+        NSColor.white.withAlphaComponent(0.95).setFill()
+        NSBezierPath(ovalIn: circleRect.insetBy(dx: -2.5, dy: -2.5)).fill()
+
+        fillColor.setFill()
+        NSBezierPath(ovalIn: circleRect).fill()
+
+        let para = NSMutableParagraphStyle()
+        para.alignment = .center
+        let fontSize = diameter * (stepNumber >= 10 ? 0.48 : 0.56)
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: fontSize, weight: .bold),
+            .foregroundColor: NSColor.white,
+            .paragraphStyle: para
+        ]
+        let label = NSString(string: "\(stepNumber)")
+        let textH = label.size(withAttributes: attrs).height
+        let textRect = NSRect(x: circleRect.minX, y: cy - textH / 2 - 1, width: diameter, height: textH + 2)
+        label.draw(in: textRect, withAttributes: attrs)
+
+        guard let outCG = rep.cgImage else { return nil }
+        return NSImage(cgImage: outCG, size: image.size)
+    }
+
     /// Crops `image` to `normalizedRect` (top-left origin, 0...1 coordinates).
     static func crop(image: NSImage, normalizedRect: CGRect) -> NSImage? {
         guard let cgImage = cgImage(from: image) else { return nil }

@@ -1424,6 +1424,32 @@ final class ClipboardStore: ObservableObject {
         publishWidgetSnapshot()
     }
 
+    /// Seeds 4 everyday starter info cards (address, invoice, email sign-off, today's date) without duplicating existing aliases.
+    @discardableResult
+    func seedStarterInfoCards() -> Int {
+        let templates: [(alias: String, text: String)] = [
+            ("地址", "收件人：张三\n电话：138-0000-0000\n地址：上海市静安区示例路 88 号（请点击预览区修改为你的真实地址）"),
+            ("发票", "抬头：示例科技有限公司\n税号：91310000MA0000000X（请点击预览区修改）"),
+            ("落款", "祝好，\n你的名字\n{{date}}"),
+            ("今天", "{{date}}")
+        ]
+        let existingAliases = Set(entries.compactMap { $0.alias?.lowercased() })
+        var added = 0
+        for item in templates.reversed() where !existingAliases.contains(item.alias.lowercased()) {
+            let entry = ClipboardEntry(
+                kind: .text,
+                text: item.text,
+                sourceApp: "ClipStack",
+                isFavorite: true,
+                alias: item.alias,
+                snippetGroup: "常用信息卡"
+            )
+            add(entry)
+            added += 1
+        }
+        return added
+    }
+
     func countsByKind() -> [ClipboardEntryKind: Int] {
         Dictionary(grouping: entries, by: \.kind).mapValues(\.count)
     }

@@ -1124,6 +1124,10 @@ final class ClipStackTests: XCTestCase {
         let annotated = ImageEditorEngine.applyHighlightBox(to: base, normalizedRect: CGRect(x: 0.15, y: 0.2, width: 0.5, height: 0.4))
         XCTAssertNotNil(annotated)
         XCTAssertEqual(annotated?.size, base.size)
+
+        let badged = ImageEditorEngine.applyStepBadge(to: base, normalizedPoint: CGPoint(x: 0.4, y: 0.5), stepNumber: 1)
+        XCTAssertNotNil(badged)
+        XCTAssertEqual(badged?.size, base.size)
     }
 
     @MainActor
@@ -1138,6 +1142,8 @@ final class ClipStackTests: XCTestCase {
         XCTAssertFalse(store.expertMode)
         store.expertMode = true
         XCTAssertTrue(defaults.bool(forKey: "clipstack.expertMode.v1"))
+        XCTAssertEqual(store.seedStarterInfoCards(), 4)
+        XCTAssertEqual(store.seedStarterInfoCards(), 0, "Seeding starter info cards should be idempotent")
         try? FileManager.default.removeItem(at: tempDir)
     }
 }
