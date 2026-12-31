@@ -142,6 +142,21 @@ enum LocalSuiteBridge {
         return comps.url
     }
 
+    static func markWriteCardURL(kind: String = "灵感", title: String, body: String) -> URL? {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty || !cleanBody.isEmpty else { return nil }
+        var comps = URLComponents()
+        comps.scheme = "markwrite"
+        comps.host = "card"
+        comps.queryItems = [
+            URLQueryItem(name: "kind", value: kind),
+            URLQueryItem(name: "title", value: String((cleanTitle.isEmpty ? cleanBody : cleanTitle).prefix(60))),
+            URLQueryItem(name: "body", value: String(cleanBody.prefix(2000)))
+        ]
+        return comps.url
+    }
+
     static func stageImageForMarkWrite(entry: ClipboardEntry, storage: ClipboardStorage) -> URL? {
         guard !entry.isLocked, !entry.burnAfterPaste, entry.kind == .image else { return nil }
         if let fileName = entry.imageFileName {

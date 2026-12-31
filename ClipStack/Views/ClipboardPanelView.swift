@@ -26,6 +26,7 @@ struct ClipboardPanelView: View {
     @State private var diffPair: (ClipboardEntry, ClipboardEntry)?
     @State private var showQuickPreview = false
     @State private var showActionPalette = false
+    @State private var editingImageEntry: ClipboardEntry?
     @State private var copiedID: UUID?
     @State private var canPaste = false
     @AppStorage("clipstack.libraryGridMode") private var gridMode = false
@@ -126,6 +127,14 @@ struct ClipboardPanelView: View {
                                     onToggleBurn: { store.toggleBurnAfterPaste(selected) },
                                     onCopyImage: { edited in store.copyImage(edited) },
                                     onUpdateImage: { edited in store.updateImage(selected, newImage: edited) },
+                                    onPasteImage: { edited in
+                                        if let saved = store.saveGeneratedImage(edited, sourceApp: selected.sourceApp ?? "ClipStack") {
+                                            paste(saved, false)
+                                        } else {
+                                            store.copyImage(edited)
+                                            close()
+                                        }
+                                    },
                                     onPin: {
                                         PinWindowController.shared.pin(selected, storage: store.storage) {
                                             store.copy(selected)
@@ -169,6 +178,29 @@ struct ClipboardPanelView: View {
                     actions: buildPaletteActions(for: selected),
                     tint: tint,
                     onDismiss: { showActionPalette = false }
+                )
+            }
+        }
+        .sheet(item: $editingImageEntry) { targetEntry in
+            if let img = targetEntry.image {
+                ImageEditorSheet(
+                    originalImage: img,
+                    onCopyImage: { edited in
+                        store.copyImage(edited)
+                        copiedID = targetEntry.id
+                    },
+                    onSaveImage: { edited in
+                        store.updateImage(targetEntry, newImage: edited)
+                        copiedID = targetEntry.id
+                    },
+                    onPasteImage: { edited in
+                        if let saved = store.saveGeneratedImage(edited, sourceApp: targetEntry.sourceApp ?? "ClipStack") {
+                            paste(saved, false)
+                        } else {
+                            store.copyImage(edited)
+                            close()
+                        }
+                    }
                 )
             }
         }
@@ -220,10 +252,44 @@ struct ClipboardPanelView: View {
 
     private func batchActionBar(_ entries: [ClipboardEntry]) -> some View {
         let selectedEntries = entries.filter { multiSelectedIDs.contains($0.id) }
+        let selectedImages = selectedEntries.filter { $0.kind == .image && !$0.isLocked }.compactMap(\.image)
         return HStack(spacing: 8) {
             Text(L10n.text("已选 \(selectedEntries.count) 项", en: "\(selectedEntries.count) selected"))
                 .font(.system(size: 12, weight: .semibold))
             Spacer()
+            if selectedImages.count >= 2 && selectedImages.count <= 6 {
+                Button(L10n.text("拼成长图", en: "Stitch Vertical")) {
+                    if let stitched = ImageEditorEngine.stitchVertical(images: selectedImages) {
+                        _ = store.saveGeneratedImage(stitched, sourceApp: "ClipStack 拼图")
+                        HUDPanelController.shared.show(
+                            icon: "rectangle.split.1x2.fill",
+                            title: L10n.text("已拼合 \(selectedImages.count) 张长图并复制", en: "Stitched \(selectedImages.count) images"),
+                            subtitle: L10n.text("已存入历史顶部，可直接 ⌘V 粘贴", en: "Saved & copied"),
+                            tint: .indigo
+                        )
+                    }
+                    clearMultiSelection()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Color(red: 0.784, green: 0.235, blue: 0.180))
+
+                Button(L10n.text("并排对比", en: "Side by Side")) {
+                    if let stitched = ImageEditorEngine.stitchHorizontal(images: selectedImages) {
+                        _ = store.saveGeneratedImage(stitched, sourceApp: "ClipStack 对比")
+                        HUDPanelController.shared.show(
+                            icon: "rectangle.split.2x1.fill",
+                            title: L10n.text("已生成 \(selectedImages.count) 图并排对比并复制", en: "Side-by-side ready"),
+                            subtitle: L10n.text("已存入历史顶部，可直接 ⌘V 粘贴", en: "Saved & copied"),
+                            tint: .indigo
+                        )
+                    }
+                    clearMultiSelection()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(tint)
+            }
             if selectedEntries.count == 2 {
                 Button(L10n.text("对比差异", en: "Diff")) {
                     diffPair = (selectedEntries[1], selectedEntries[0])
@@ -983,6 +1049,15 @@ struct ClipboardPanelView: View {
 
         if entry.kind == .image {
             items.append(PaletteActionItem(
+                id: "edit-image",
+                title: L10n.text("编辑 / 标注 / 自动打码截图", en: "Edit / Annotate / Auto-Redact Screenshot"),
+                subtitle: L10n.text("自动识别隐私文字打码、箭头、步骤圈与 3:4 / 2.35:1 套壳", en: "Auto privacy mosaic, arrows, steps & framing"),
+                icon: "wand.and.stars",
+                keywords: "edit image mosaic blur redact arrow beautify 截图 打码 美化 标注"
+            ) {
+                editingImageEntry = entry
+            })
+            items.append(PaletteActionItem(
                 id: "ocr",
                 title: entry.ocrText == nil ? L10n.text("离线识别图片文字（OCR）", en: "Recognize Image Text (OCR)") : L10n.text("重新识别图片文字（OCR）", en: "Re-run OCR"),
                 icon: "text.viewfinder",
@@ -1134,6 +1209,25 @@ struct ClipboardPanelView: View {
                         icon: "doc.text.fill",
                         title: L10n.text("已发送到 MarkWrite 素材箱", en: "Sent to MarkWrite Inbox"),
                         subtitle: entry.preview,
+                        tint: .indigo
+                    )
+                })
+            }
+
+            let firstLineTitle = sendText.components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "灵感摘录"
+            if let cardURL = LocalSuiteBridge.markWriteCardURL(kind: "灵感", title: String(firstLineTitle.prefix(24)), body: sendText) {
+                items.append(PaletteActionItem(
+                    id: "suite-send-markwrite-card",
+                    title: L10n.text("存为墨写灵感资料卡", en: "Save as MarkWrite Inspiration Card"),
+                    subtitle: L10n.text("直接收入墨写侧栏「资料」卡，不污染正文文件夹", en: "Saves into MarkWrite Creator Cards sidebar"),
+                    icon: "rectangle.stack.badge.plus",
+                    keywords: "markwrite 墨写 card inspiration 灵感 资料卡 人物 设定"
+                ) {
+                    NSWorkspace.shared.open(cardURL)
+                    HUDPanelController.shared.show(
+                        icon: "rectangle.stack.badge.plus",
+                        title: L10n.text("已存为墨写灵感卡", en: "Saved as MarkWrite Card"),
+                        subtitle: firstLineTitle,
                         tint: .indigo
                     )
                 })

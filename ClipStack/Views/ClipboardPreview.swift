@@ -75,6 +75,7 @@ struct ClipboardPreview: View {
     var onToggleBurn: (() -> Void)? = nil
     var onCopyImage: ((NSImage) -> Void)? = nil
     var onUpdateImage: ((NSImage) -> Void)? = nil
+    var onPasteImage: ((NSImage) -> Void)? = nil
     var onPin: (() -> Void)? = nil
 
     @State private var copiedTag: String?
@@ -691,6 +692,9 @@ struct ClipboardPreview: View {
                             onSaveImage: { edited in
                                 onUpdateImage?(edited)
                                 flashCopied(L10n.text("已更新截图", en: "Image Updated"))
+                            },
+                            onPasteImage: onPasteImage.map { handler in
+                                { edited in handler(edited) }
                             }
                         )
                     }

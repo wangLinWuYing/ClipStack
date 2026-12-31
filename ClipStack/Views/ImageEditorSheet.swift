@@ -41,6 +41,7 @@ struct ImageEditorSheet: View {
     let originalImage: NSImage
     let onCopyImage: (NSImage) -> Void
     let onSaveImage: (NSImage) -> Void
+    var onPasteImage: ((NSImage) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
 
     @State private var currentImage: NSImage
@@ -49,13 +50,23 @@ struct ImageEditorSheet: View {
     @State private var nextStepNumber: Int = 1
     @State private var tool: ImageEditTool = .mosaic
     @State private var calloutText: String = "重点"
+    @State private var canvasAspect: CanvasAspect = .original
+    @State private var watermarkText: String = ""
+    @State private var autoRedacting: Bool = false
+    @State private var statusBanner: String?
     @State private var dragStart: CGPoint?
     @State private var dragCurrent: CGPoint?
 
-    init(originalImage: NSImage, onCopyImage: @escaping (NSImage) -> Void, onSaveImage: @escaping (NSImage) -> Void) {
+    init(
+        originalImage: NSImage,
+        onCopyImage: @escaping (NSImage) -> Void,
+        onSaveImage: @escaping (NSImage) -> Void,
+        onPasteImage: ((NSImage) -> Void)? = nil
+    ) {
         self.originalImage = originalImage
         self.onCopyImage = onCopyImage
         self.onSaveImage = onSaveImage
+        self.onPasteImage = onPasteImage
         _currentImage = State(initialValue: originalImage)
     }
 
@@ -76,6 +87,18 @@ struct ImageEditorSheet: View {
                 Spacer()
 
                 Button {
+                    runAutoPrivacyRedact()
+                } label: {
+                    if autoRedacting {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label(L10n.text("自动打码隐私", en: "Auto Redact"), systemImage: "eye.slash.fill")
+                    }
+                }
+                .disabled(autoRedacting)
+                .help(L10n.text("离线识别图中手机号、邮箱、身份证、金额与 API 密钥并自动打码", en: "Offline OCR auto-mosaic for phones, emails, IDs, prices & keys"))
+
+                Button {
                     if let prev = history.popLast() {
                         currentImage = prev
                         if let prevStep = stepHistory.popLast() {
@@ -92,6 +115,7 @@ struct ImageEditorSheet: View {
                     stepHistory.removeAll()
                     nextStepNumber = 1
                     currentImage = originalImage
+                    statusBanner = nil
                 }
                 .disabled(history.isEmpty)
             }
@@ -100,17 +124,23 @@ struct ImageEditorSheet: View {
 
             Divider()
 
-            HStack(spacing: 10) {
-                Label(L10n.text("一键美化", en: "Beautify"), systemImage: "wand.and.stars")
+            HStack(spacing: 8) {
+                Label(L10n.text("套壳", en: "Frame"), systemImage: "wand.and.stars")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.secondary)
                 ForEach(BeautifyPreset.allCases) { preset in
                     let (top, bottom) = preset.gradientColors
                     Button {
-                        if let beautified = ImageEditorEngine.beautify(image: currentImage, preset: preset) {
+                        if let beautified = ImageEditorEngine.beautify(
+                            image: currentImage,
+                            preset: preset,
+                            aspect: canvasAspect,
+                            watermarkText: watermarkText
+                        ) {
                             history.append(currentImage)
                             stepHistory.append(nextStepNumber)
                             currentImage = beautified
+                            statusBanner = L10n.text("已应用「\(preset.title) · \(canvasAspect.title)」", en: "Applied \(preset.title)")
                         }
                     } label: {
                         HStack(spacing: 5) {
@@ -121,12 +151,25 @@ struct ImageEditorSheet: View {
                             Text(preset.title)
                                 .font(.system(size: 12))
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                 }
+                Divider().frame(height: 16)
+                Picker("", selection: $canvasAspect) {
+                    ForEach(CanvasAspect.allCases) { aspect in
+                        Text(aspect.title).tag(aspect)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 132)
+                .controlSize(.small)
+                TextField(L10n.text("底部落款（可选）", en: "Watermark (optional)"), text: $watermarkText)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+                    .frame(width: 130)
                 Spacer()
             }
             .padding(.horizontal, 18)
@@ -146,7 +189,13 @@ struct ImageEditorSheet: View {
                             .position(x: fitRect.midX, y: fitRect.midY)
                             .shadow(color: .black.opacity(0.18), radius: 8)
 
-                        if let selection = currentSelectionRect(clampedTo: fitRect) {
+                        if tool == .arrow, let start = dragStart, let current = dragCurrent {
+                            Path { path in
+                                path.move(to: start)
+                                path.addLine(to: current)
+                            }
+                            .stroke(Color(red: 0.784, green: 0.235, blue: 0.180), style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                        } else if let selection = currentSelectionRect(clampedTo: fitRect) {
                             Rectangle()
                                 .fill(tool == .crop ? Color.accentColor.opacity(0.14) : Color.orange.opacity(0.20))
                                 .overlay(
@@ -233,6 +282,10 @@ struct ImageEditorSheet: View {
                     TextField(L10n.text("输入批注文字后点击图片贴上", en: "Enter label text, then click image"), text: $calloutText)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 220)
+                } else if let statusBanner {
+                    Text(statusBanner)
+                        .font(.caption)
+                        .foregroundStyle(Color(red: 0.784, green: 0.235, blue: 0.180))
                 } else {
                     Text(L10n.text("在图片上直接拖动或点击以应用「\(tool.title)」", en: "Drag or click directly on the image to apply \(tool.title)"))
                         .font(.caption)
@@ -244,17 +297,54 @@ struct ImageEditorSheet: View {
                     onCopyImage(currentImage)
                     dismiss()
                 }
+                if let onPasteImage {
+                    Button(L10n.text("完成并粘贴", en: "Done & Paste")) {
+                        onPasteImage(currentImage)
+                        dismiss()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
                 Button(L10n.text("保存覆盖原记录", en: "Save to History")) {
                     onSaveImage(currentImage)
                     dismiss()
                 }
-                .buttonStyle(.borderedProminent)
                 .disabled(history.isEmpty)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
         }
-        .frame(width: 740, height: 540)
+        .frame(width: 820, height: 570)
+    }
+
+    private func runAutoPrivacyRedact() {
+        guard let tiff = currentImage.tiffRepresentation,
+              let data = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+        let snapshot = currentImage
+        autoRedacting = true
+        statusBanner = L10n.text("正在离线扫描敏感文字…", en: "Scanning sensitive text offline…")
+        Task.detached(priority: .userInitiated) {
+            let rects = ImageOCR.detectSensitiveRegions(imageData: data)
+            var working = snapshot
+            let block = max(10, min(snapshot.size.width, snapshot.size.height) / 36)
+            for rect in rects {
+                if let next = ImageEditorEngine.applyMosaic(to: working, normalizedRect: rect, blockScale: block) {
+                    working = next
+                }
+            }
+            let finalImage = working
+            let count = rects.count
+            await MainActor.run {
+                autoRedacting = false
+                if count == 0 {
+                    statusBanner = L10n.text("未检测到手机号、邮箱、身份证或金额等敏感文字", en: "No phone, email, ID, or price detected")
+                } else {
+                    history.append(currentImage)
+                    stepHistory.append(nextStepNumber)
+                    currentImage = finalImage
+                    statusBanner = L10n.text("已自动打码 \(count) 处隐私区域（可撤销）", en: "Auto-redacted \(count) sensitive regions")
+                }
+            }
+        }
     }
 
     private func applyEdit(normalizedRect: CGRect) {

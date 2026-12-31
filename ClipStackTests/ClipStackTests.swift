@@ -1175,4 +1175,49 @@ final class ClipStackTests: XCTestCase {
         XCTAssertEqual(store.seedStarterInfoCards(), 0, "Seeding starter info cards should be idempotent")
         try? FileManager.default.removeItem(at: tempDir)
     }
+
+    func testWave9PrivacyDetectionAspectCanvasStitchingAndMarkWriteCard() {
+        // 1. 敏感文字规则校验
+        XCTAssertTrue(ImageOCR.containsSensitiveData("联系电话：13812345678"))
+        XCTAssertTrue(ImageOCR.containsSensitiveData("收件邮箱：hello.world@example.com"))
+        XCTAssertTrue(ImageOCR.containsSensitiveData("实付金额 ¥1,299.50"))
+        XCTAssertTrue(ImageOCR.containsSensitiveData("API Key: sk-proj1234567890abcdef"))
+        XCTAssertFalse(ImageOCR.containsSensitiveData("今天天气不错，适合写一篇文章"))
+
+        // 2. 3:4 小红书与 2.35:1 公众号头图画布比例 + 落款水印
+        let base = NSImage(size: NSSize(width: 240, height: 180))
+        base.lockFocus()
+        NSColor.systemTeal.setFill()
+        NSRect(x: 0, y: 0, width: 240, height: 180).fill()
+        base.unlockFocus()
+
+        if let xhs = ImageEditorEngine.beautify(image: base, preset: .porcelain, aspect: .xiaohongshu3x4, watermarkText: "素序周报") {
+            let ratio = xhs.size.width / xhs.size.height
+            XCTAssertEqual(ratio, 0.75, accuracy: 0.03)
+        } else {
+            XCTFail("Expected 3:4 canvas image")
+        }
+
+        if let banner = ImageEditorEngine.beautify(image: base, preset: .indigoMist, aspect: .wechatBanner235, watermarkText: "墨写专栏") {
+            let ratio = banner.size.width / banner.size.height
+            XCTAssertEqual(ratio, 2.35, accuracy: 0.04)
+        } else {
+            XCTFail("Expected 2.35:1 banner image")
+        }
+
+        // 3. 多图纵向拼长图 & 横向并排对比
+        let vertical = ImageEditorEngine.stitchVertical(images: [base, base])
+        XCTAssertNotNil(vertical)
+        XCTAssertGreaterThan(vertical?.size.height ?? 0, base.size.height * 2)
+
+        let horizontal = ImageEditorEngine.stitchHorizontal(images: [base, base])
+        XCTAssertNotNil(horizontal)
+        XCTAssertGreaterThan(horizontal?.size.width ?? 0, base.size.width * 2)
+
+        // 4. markwrite://card URL 构造
+        let cardURL = LocalSuiteBridge.markWriteCardURL(kind: "灵感", title: "潮汐邮局", body: "旧码头石阶上的湿气")
+        XCTAssertEqual(cardURL?.scheme, "markwrite")
+        XCTAssertEqual(cardURL?.host, "card")
+        XCTAssertTrue(cardURL?.absoluteString.contains("kind=") == true)
+    }
 }

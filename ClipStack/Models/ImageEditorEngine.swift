@@ -39,16 +39,43 @@ enum BeautifyPreset: String, CaseIterable, Identifiable {
     }
 }
 
+/// Aspect-ratio canvas targets for social publishing & article headers.
+enum CanvasAspect: String, CaseIterable, Identifiable {
+    case original
+    case xiaohongshu3x4
+    case wechatBanner235
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .original: return L10n.text("原比例", en: "Original")
+        case .xiaohongshu3x4: return L10n.text("3:4 小红书", en: "3:4 Card")
+        case .wechatBanner235: return L10n.text("2.35:1 公众号头图", en: "2.35:1 Banner")
+        }
+    }
+
+    var targetRatio: CGFloat? {
+        switch self {
+        case .original: return nil
+        case .xiaohongshu3x4: return 3.0 / 4.0
+        case .wechatBanner235: return 2.35
+        }
+    }
+}
+
 /// Pure CoreImage / CoreGraphics image redaction (mosaic / Gaussian blur), cropping, and beautify engine.
 enum ImageEditorEngine {
     private static let ciContext = CIContext()
 
-    /// Wraps `image` inside a padded porcelain/mineral-glaze canvas with smooth rounded corners and natural drop shadow.
+    /// Wraps `image` inside a padded porcelain/mineral-glaze canvas with smooth rounded corners, optional aspect ratio, and optional bottom watermark.
     static func beautify(
         image: NSImage,
         preset: BeautifyPreset = .porcelain,
         paddingRatio: CGFloat = 0.08,
-        cornerRadius: CGFloat = 14
+        cornerRadius: CGFloat = 14,
+        aspect: CanvasAspect = .original,
+        watermarkText: String = ""
     ) -> NSImage? {
         guard let cgImage = cgImage(from: image) else { return nil }
         let srcW = CGFloat(cgImage.width)
@@ -56,8 +83,22 @@ enum ImageEditorEngine {
         guard srcW > 0, srcH > 0 else { return nil }
 
         let pad = max(24, round(min(srcW, srcH) * max(0.03, min(paddingRatio, 0.25))))
-        let canvasW = Int(srcW + pad * 2)
-        let canvasH = Int(srcH + pad * 2)
+        let cleanWatermark = watermarkText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let extraBottom: CGFloat = cleanWatermark.isEmpty ? 0 : max(28, round(min(srcW, srcH) * 0.045))
+        var canvasWF = srcW + pad * 2
+        var canvasHF = srcH + pad * 2 + extraBottom
+
+        if let ratio = aspect.targetRatio {
+            let currentRatio = canvasWF / max(1, canvasHF)
+            if currentRatio < ratio {
+                canvasWF = ceil(canvasHF * ratio)
+            } else if currentRatio > ratio {
+                canvasHF = ceil(canvasWF / ratio)
+            }
+        }
+
+        let canvasW = Int(ceil(canvasWF))
+        let canvasH = Int(ceil(canvasHF))
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(
             data: nil,
@@ -83,7 +124,9 @@ enum ImageEditorEngine {
             )
         }
 
-        let drawRect = CGRect(x: pad, y: pad, width: srcW, height: srcH)
+        let drawX = round((CGFloat(canvasW) - srcW) / 2)
+        let drawY = round((CGFloat(canvasH) - srcH + extraBottom) / 2)
+        let drawRect = CGRect(x: drawX, y: drawY, width: srcW, height: srcH)
         let clampedRadius = min(cornerRadius * (srcW / max(1, image.size.width)), min(srcW, srcH) * 0.12)
         let cardPath = CGPath(roundedRect: drawRect, cornerWidth: clampedRadius, cornerHeight: clampedRadius, transform: nil)
 
@@ -107,10 +150,138 @@ enum ImageEditorEngine {
         ctx.draw(cgImage, in: drawRect)
         ctx.restoreGState()
 
+        if !cleanWatermark.isEmpty {
+            let nsCtx = NSGraphicsContext(cgContext: ctx, flipped: false)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = nsCtx
+            let fontSize = max(16, min(32, min(CGFloat(canvasW), CGFloat(canvasH)) * 0.024))
+            let para = NSMutableParagraphStyle()
+            para.alignment = .center
+            let color: NSColor = preset == .inkStone
+                ? NSColor.white.withAlphaComponent(0.58)
+                : NSColor(calibratedRed: 0.24, green: 0.25, blue: 0.28, alpha: 0.58)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: fontSize, weight: .medium),
+                .foregroundColor: color,
+                .paragraphStyle: para
+            ]
+            let label = NSString(string: String(cleanWatermark.prefix(48)))
+            let textH = label.size(withAttributes: attrs).height
+            let textY = max(10, (drawY - textH) / 2)
+            label.draw(in: NSRect(x: 24, y: textY, width: CGFloat(canvasW) - 48, height: textH + 4), withAttributes: attrs)
+            NSGraphicsContext.restoreGraphicsState()
+        }
+
         guard let outputCG = ctx.makeImage() else { return nil }
         let scale = max(1, srcW / max(1, image.size.width))
         let logicalSize = NSSize(width: CGFloat(canvasW) / scale, height: CGFloat(canvasH) / scale)
         return NSImage(cgImage: outputCG, size: logicalSize)
+    }
+
+    /// Stitches 2...6 screenshots vertically onto a warm porcelain/mineral-glaze canvas (long screenshot).
+    static func stitchVertical(
+        images: [NSImage],
+        preset: BeautifyPreset = .porcelain,
+        gap: CGFloat = 24
+    ) -> NSImage? {
+        let cgs = images.compactMap(cgImage(from:))
+        guard cgs.count >= 2 else { return nil }
+
+        let targetW = CGFloat(cgs.map(\.width).max() ?? 0)
+        guard targetW > 0 else { return nil }
+        let scaledHeights = cgs.map { cg -> CGFloat in
+            let ratio = targetW / max(1, CGFloat(cg.width))
+            return round(CGFloat(cg.height) * ratio)
+        }
+        let pad = max(24, round(targetW * 0.045))
+        let totalH = pad * 2 + scaledHeights.reduce(0, +) + gap * CGFloat(cgs.count - 1)
+        let canvasW = Int(ceil(targetW + pad * 2))
+        let canvasH = Int(ceil(totalH))
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: canvasW,
+            height: canvasH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        let (topColor, bottomColor) = preset.gradientColors
+        if let gradient = CGGradient(colorsSpace: colorSpace, colors: [topColor.cgColor, bottomColor.cgColor] as CFArray, locations: [0, 1]) {
+            ctx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: CGFloat(canvasH)), end: CGPoint(x: CGFloat(canvasW), y: 0), options: [])
+        }
+
+        var cursorTop = CGFloat(canvasH) - pad
+        let radius = min(14, targetW * 0.018)
+        for (idx, cg) in cgs.enumerated() {
+            let h = scaledHeights[idx]
+            let rect = CGRect(x: pad, y: cursorTop - h, width: targetW, height: h)
+            let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            ctx.saveGState()
+            ctx.addPath(path)
+            ctx.clip()
+            ctx.draw(cg, in: rect)
+            ctx.restoreGState()
+            cursorTop -= (h + gap)
+        }
+
+        guard let out = ctx.makeImage() else { return nil }
+        return NSImage(cgImage: out, size: NSSize(width: canvasW, height: canvasH))
+    }
+
+    /// Stitches 2...6 screenshots side-by-side onto a warm porcelain/mineral-glaze canvas (Before / After comparison).
+    static func stitchHorizontal(
+        images: [NSImage],
+        preset: BeautifyPreset = .porcelain,
+        gap: CGFloat = 24
+    ) -> NSImage? {
+        let cgs = images.compactMap(cgImage(from:))
+        guard cgs.count >= 2 else { return nil }
+
+        let targetH = CGFloat(cgs.map(\.height).max() ?? 0)
+        guard targetH > 0 else { return nil }
+        let scaledWidths = cgs.map { cg -> CGFloat in
+            let ratio = targetH / max(1, CGFloat(cg.height))
+            return round(CGFloat(cg.width) * ratio)
+        }
+        let pad = max(24, round(targetH * 0.045))
+        let totalW = pad * 2 + scaledWidths.reduce(0, +) + gap * CGFloat(cgs.count - 1)
+        let canvasW = Int(ceil(totalW))
+        let canvasH = Int(ceil(targetH + pad * 2))
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: canvasW,
+            height: canvasH,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+
+        let (topColor, bottomColor) = preset.gradientColors
+        if let gradient = CGGradient(colorsSpace: colorSpace, colors: [topColor.cgColor, bottomColor.cgColor] as CFArray, locations: [0, 1]) {
+            ctx.drawLinearGradient(gradient, start: CGPoint(x: 0, y: CGFloat(canvasH)), end: CGPoint(x: CGFloat(canvasW), y: 0), options: [])
+        }
+
+        var cursorX = pad
+        let radius = min(14, targetH * 0.018)
+        for (idx, cg) in cgs.enumerated() {
+            let w = scaledWidths[idx]
+            let rect = CGRect(x: cursorX, y: pad, width: w, height: targetH)
+            let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            ctx.saveGState()
+            ctx.addPath(path)
+            ctx.clip()
+            ctx.draw(cg, in: rect)
+            ctx.restoreGState()
+            cursorX += (w + gap)
+        }
+
+        guard let out = ctx.makeImage() else { return nil }
+        return NSImage(cgImage: out, size: NSSize(width: canvasW, height: canvasH))
     }
 
     /// Applies pixelation mosaic strictly inside `normalizedRect` (top-left origin, 0...1 coordinates).

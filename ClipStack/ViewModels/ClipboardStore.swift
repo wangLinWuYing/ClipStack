@@ -1249,6 +1249,32 @@ final class ClipboardStore: ObservableObject {
         playFeedbackSound(stackPop: false)
     }
 
+    /// Saves a newly generated image (e.g. stitched long screenshot) into history and copies it to the clipboard.
+    @discardableResult
+    func saveGeneratedImage(_ image: NSImage, sourceApp: String = "ClipStack") -> ClipboardEntry? {
+        guard let rawPNG = image.pngData else { return nil }
+        let optimized = ClipboardStorage.optimizeImageData(
+            rawPNG,
+            maxDimension: maxImageDimension,
+            compressLarge: compressLargeImages
+        )
+        let id = UUID()
+        guard let fileName = storage.saveImageData(optimized.data, for: id, fileExtension: optimized.fileExtension) else { return nil }
+        let entry = ClipboardEntry(
+            id: id,
+            kind: .image,
+            imageFileName: fileName,
+            imageWidth: optimized.width,
+            imageHeight: optimized.height,
+            imageByteCount: optimized.data.count,
+            imageHash: ClipboardStorage.sha256Hex(for: optimized.data),
+            sourceApp: sourceApp
+        )
+        add(entry)
+        copyImage(image)
+        return entry
+    }
+
     func updateImage(_ entry: ClipboardEntry, newImage: NSImage) {
         guard let index = entries.firstIndex(where: { $0.id == entry.id }),
               let rawPNG = newImage.pngData else { return }
