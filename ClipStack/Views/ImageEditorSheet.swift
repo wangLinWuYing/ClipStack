@@ -302,6 +302,12 @@ struct ImageEditorSheet: View {
                 Spacer()
                 Button(L10n.text("取消", en: "Cancel")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
+                Button {
+                    sendEditedImageToMarkWrite()
+                } label: {
+                    Label(L10n.text("送墨写配图", en: "To MarkWrite"), systemImage: "doc.text.image")
+                }
+                .help(L10n.text("将当前打码/美化后的截图直接送入墨写素材箱，自动附离线识别图注", en: "Send edited screenshot straight to MarkWrite with OCR caption"))
                 Button(L10n.text("复制图片", en: "Copy Image")) {
                     onCopyImage(currentImage)
                     dismiss()
@@ -324,6 +330,34 @@ struct ImageEditorSheet: View {
             .padding(.vertical, 12)
         }
         .frame(width: 880, height: 580)
+    }
+
+    private func sendEditedImageToMarkWrite() {
+        guard let tiff = currentImage.tiffRepresentation,
+              let data = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
+        let tmpURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("clipstack-mw-edit-\(UUID().uuidString.prefix(8)).png")
+        guard (try? data.write(to: tmpURL, options: .atomic)) != nil else { return }
+        statusBanner = L10n.text("正在送入墨写素材箱…", en: "Sending to MarkWrite…")
+        Task.detached(priority: .userInitiated) {
+            let ocrFirstLine = ImageOCR.recognizeText(from: data)?
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first(where: { !$0.isEmpty })
+            let caption = ocrFirstLine.map { String($0.prefix(60)) }
+            await MainActor.run {
+                if let url = LocalSuiteBridge.markWriteAppendURL(
+                    text: caption,
+                    imagePath: tmpURL.path,
+                    source: "ClipStack 截图编辑"
+                ) {
+                    NSWorkspace.shared.open(url)
+                    dismiss()
+                } else {
+                    statusBanner = L10n.text("未检测到墨写 MarkWrite", en: "MarkWrite not detected")
+                }
+            }
+        }
     }
 
     private func runAutoPrivacyRedact() {
